@@ -66,10 +66,10 @@
 
 | 파일 | 개수 | 내용 |
 |---|---|---|
-| `tests/spec_test_vectors.rs` | 27 | 명세 검증 벡터 T1~T24(25개 테스트, T24는 2개) + BGM/BGA 보정 1개 + 1P 전용 고정 1개 |
+| `tests/test_vectors.rs` | 27 | 명세 검증 벡터 T1~T24(25개 테스트, T24는 2개) + BGM/BGA 보정 1개 + 1P 전용 고정 1개 |
 | `tests/render_snapshot_test.rs` | 4 | 대기/플레이 화면 스냅샷 PNG 생성(`target/`), 14키 차트가 1P 레인만 렌더링하는지, BGA 재생 상태 |
 
-### 명세 검증 벡터 (`tests/spec_test_vectors.rs`)
+### 명세 검증 벡터 (`tests/test_vectors.rs`)
 - **T1**: 기본 시각(2000, 3000 ms), 0마디 노트 존재 시 빈 마디 선행 삽입 검증.
 - **T2**: BPM 변경(120 -> 240) 및 통계(최소 120, 최대 240) 검증.
 - **T3**: STOP(96틱 = 1000 ms) 처리 후 노트 시각(2000, 2500, 3000, 4500 ms) 검증.
