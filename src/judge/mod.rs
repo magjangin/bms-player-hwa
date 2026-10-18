@@ -1,4 +1,4 @@
-// Judgement, combo, gauge, and score engine per spec/06-judgement.md and spec/07-gauge-score.md
+// Judgement, combo, gauge, and score engine
 
 use crate::bms::parser::NoteKind;
 
@@ -296,7 +296,7 @@ impl PlayEngine {
 
         let d1 = self.notes[first_idx].time_ms - now_ms - self.judge_offset_ms;
 
-        // Late note concession (spec/06 section 5):
+        // Late note concession:
         // If first note is already later than -GOOD*s, and second note is within |d| <= GOOD*s:
         if d1 < -good_window {
             if let Some(second_idx) = second_unjudged {
@@ -508,7 +508,7 @@ impl PlayEngine {
         }
 
         // Check holding LNs in Legacy mode that passed end time while held:
-        // "끝 시각을 지나가는 순간 (d_end <= 0) 아직 누르고 있으면 -> 보류한 시작 판정 확정되고 홀드 해제" (spec/06 section 8.1)
+        // "끝 시각을 지나가는 순간 (d_end <= 0) 아직 누르고 있으면 -> 보류한 시작 판정 확정되고 홀드 해제"
         for lane in 0..20 {
             if let Some((start_idx, deferred_start)) = self.lane_states[lane].holding_ln {
                 if let Some(end_idx) = self.notes[start_idx].paired_end_id {
@@ -521,7 +521,7 @@ impl PlayEngine {
                                 self.judge.apply_judge(deferred_start, d_end, false);
                             }
                         } else {
-                            // New mode: if holding past d_end < -GOOD*s_end without releasing -> BAD (spec/06 section 8.2)
+                            // New mode: if holding past d_end < -GOOD*s_end without releasing -> BAD
                             let is_scratch = lane == 0 || lane == 10;
                             let s_end = self.judge.windows.get_mult(is_scratch, true);
                             if d_end < -self.judge.windows.good * s_end {

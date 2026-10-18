@@ -1,4 +1,4 @@
-// Scroll distance model per spec/08-scroll-model.md
+// Scroll distance model
 
 use crate::timing::{BpmStats, TimelineRow};
 
@@ -105,7 +105,7 @@ impl ScrollCalculator {
         let h = self.high_speed.max(0.25);
         let n = self.note_timing_offset_ms;
 
-        // Check negative BPM mirror reflection (spec/08 section 3)
+        // Check negative BPM mirror reflection
         let r = if let Some(neg_t) = first_neg_time {
             if now_ms >= neg_t {
                 neg_t - (now_ms - neg_t)

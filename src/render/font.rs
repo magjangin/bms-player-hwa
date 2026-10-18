@@ -1,4 +1,4 @@
-// Crisp font and ghost-digit digital readout engine per spec/14 section 6 & 7
+// Crisp font and ghost-digit digital readout engine
 // Supports TrueType font rendering (Malgun Gothic) for full Korean & Unicode support
 
 use crate::render::canvas::{Canvas, Color};
@@ -213,7 +213,7 @@ impl FontRenderer {
         &[0x1F, 0x11, 0x11, 0x1F, 0x01, 0x01, 0x1F], // 9
     ];
 
-    /// Draws a fixed-digit numeric counter with inactive ghost leading zeros (spec/14 section 6)
+    /// Draws a fixed-digit numeric counter with inactive ghost leading zeros
     pub fn draw_digital_number(
         canvas: &mut Canvas,
         x: i32,

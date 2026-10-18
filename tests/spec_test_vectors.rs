@@ -644,7 +644,7 @@ fn test_t24_lnobj_skipped_after_invisible_note() {
 }
 
 #[test]
-fn test_spec_09_bgm_and_bga_compensation() {
+fn test_bgm_and_bga_compensation() {
     let bms_text = "\
 #BPM 120
 #WAV01 kick.wav

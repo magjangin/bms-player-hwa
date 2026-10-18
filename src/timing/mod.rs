@@ -1,4 +1,4 @@
-// BMS chart timing and timeline generator per spec/03-chart-timing.md
+// BMS chart timing and timeline generator
 
 use crate::bms::parser::{NoteKind, ParsedBms};
 use std::collections::{BTreeMap, HashMap};
@@ -196,7 +196,7 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
                     rows[row_idx].bga_layer = Some(layer.clone());
                 }
 
-                // Handle STOPs (spec/03 section 3.2.4)
+                // Handle STOPs
                 if let Some(ref stop_id) = ev.stop_table {
                     if let Some(&stop_ticks) = bms.header.stop_table.get(stop_id) {
                         // S = stop_ticks * 60000 / (current_bpm * 48)
@@ -211,7 +211,7 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
         }
     }
 
-    // Calculate BPM statistics (spec/03 section 5)
+    // Calculate BPM statistics
     let stats = calculate_bpm_stats(bms.header.base_bpm, &rows);
 
     // Calculate measure start info
@@ -257,7 +257,7 @@ fn calculate_bpm_stats(base_bpm: f64, rows: &[TimelineRow]) -> BpmStats {
             }
         }
 
-        // Count notes at post-change BPM (spec/03 section 5)
+        // Count notes at post-change BPM
         let note_bpm_key = (curr_bpm.abs() * 1000.0).round() as i64;
         for _ in &row.lane_objects {
             *bpm_notes.entry(note_bpm_key).or_default() += 1;

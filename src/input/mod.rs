@@ -1,4 +1,4 @@
-// Input handling and key mapping per spec/10-input-and-config.md
+// Input handling and key mapping
 
 use crate::bms::style::PlayStyle;
 use std::collections::HashSet;
