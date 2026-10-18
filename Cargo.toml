@@ -1,0 +1,13 @@
+[package]
+name = "bms-player"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+encoding_rs = "0.8"
+rand = "0.8"
+rodio = { version = "0.19", default-features = false, features = ["wav", "vorbis", "flac", "mp3"] }
+winit = "0.28"
+pixels = "0.13"
+fontdue = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
