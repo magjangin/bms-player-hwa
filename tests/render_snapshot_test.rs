@@ -3,7 +3,6 @@ use bms_player::render::canvas::{CANVAS_WIDTH, CANVAS_HEIGHT, Color};
 use bms_player::bms::style::PlayStyle;
 use bms_player::scroll::ScrollCalculator;
 use bms_player::judge::{JudgeState, JudgeWindows, JudgeGrade, TimingIndicator};
-use bms_player::options::LaneOption;
 use std::path::Path;
 
 #[test]
@@ -60,9 +59,6 @@ fn generate_playing_screen_snapshot() {
         "SUPERNOVA HYPERDRIVE",
         "Clean-Room Engine",
         145.0,
-        false,
-        true,
-        LaneOption::Off,
     );
 
     let output_path = Path::new("target/playing_snapshot.png");
@@ -110,9 +106,6 @@ fn test_14key_chart_renders_only_1p_snapshot() {
         &parsed.header.title,
         &parsed.header.artist,
         150.0,
-        false,
-        false,
-        LaneOption::Off,
     );
 
     // Visual geometry assertion:

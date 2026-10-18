@@ -1,17 +1,15 @@
 // BMS Player - High Performance Rust Clean-Room Edition
-// Fully compliant with specifications spec/00 through spec/14
+// 오토플레이 전용 뷰어: 차트를 불러와 자동 연주하며 하이스피드(노트 간격)만 조절한다.
 
 use bms_player::audio::AudioEngine;
 use bms_player::bms::encoding::decode_bms_bytes;
 use bms_player::bms::parser::{parse_bms, NoteKind, ParsedBms};
 use bms_player::bms::preprocessor::preprocess_bms;
-use bms_player::input::{InputState, KeyLayout};
 use bms_player::judge::{JudgeWindows, PlayEngine, PlayNote};
-use bms_player::options::{LaneOption, LaneRemapper};
 use bms_player::render::canvas::{CANVAS_HEIGHT, CANVAS_WIDTH};
 use bms_player::render::VisualRenderer;
 use bms_player::scroll::ScrollCalculator;
-use bms_player::timing::{create_timeline, scale_timeline_speed, Timeline};
+use bms_player::timing::{create_timeline, Timeline};
 use pixels::{Pixels, SurfaceTexture};
 use rand::thread_rng;
 use std::env;
@@ -28,61 +26,26 @@ enum AppScene {
     Playing(PlaySession),
 }
 
-#[allow(dead_code)]
 struct PlaySession {
-    chart_path: Option<PathBuf>,
-    raw_bms_text: String,
     parsed: ParsedBms,
     timeline: Timeline,
-    speed_scaled_timeline: Timeline,
-    speed_step: i32, // -12..12
     engine: PlayEngine,
     audio: AudioEngine,
     scroll: ScrollCalculator,
-    layout: KeyLayout,
-    lane_option_1p: LaneOption,
-    lane_option_2p: LaneOption,
-    flip: bool,
-    start_measure: usize,
-    session_start_time: Instant,
     current_ms: f64,
     last_frame_time: Instant,
     last_bgm_row_idx: usize,
-    pub bga_path: Option<PathBuf>,
-    pub total_duration_ms: f64,
+    bga_path: Option<PathBuf>,
 }
 
 impl PlaySession {
-    pub fn new(
-        raw_text: String,
-        ext: &str,
-        chart_dir: Option<&Path>,
-        start_measure: usize,
-        speed_step: i32,
-        opt_1p: LaneOption,
-        opt_2p: LaneOption,
-        flip: bool,
-        legacy_ln: bool,
-        autoplay: bool,
-    ) -> Result<Self, &'static str> {
-        let speed_step = speed_step.clamp(-12, 12);
+    fn new(raw_text: String, ext: &str, chart_dir: Option<&Path>) -> Result<Self, &'static str> {
         let mut rng = thread_rng();
         let preprocessed = preprocess_bms(&raw_text, &mut rng);
         let mut parsed = parse_bms(&preprocessed, ext, true)?;
         parsed.apply_compensations(chart_dir);
-        let style = parsed.play_style;
 
-        // Apply lane options
-        let remapper = LaneRemapper::new(style, opt_1p, opt_2p, flip, &mut rng);
-        let mut remapped_parsed = parsed.clone();
-        for ev in &mut remapped_parsed.events {
-            for obj in &mut ev.lane_objects {
-                obj.lane = remapper.remap(obj.lane);
-            }
-        }
-
-        let timeline = create_timeline(&remapped_parsed);
-        let speed_scaled = scale_timeline_speed(&timeline, speed_step);
+        let timeline = create_timeline(&parsed);
 
         // Convert timeline objects to PlayNotes
         let mut play_notes: Vec<PlayNote> = Vec::new();
@@ -90,7 +53,7 @@ impl PlaySession {
 
         let mut ln_starts: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
 
-        for row in &speed_scaled.rows {
+        for row in &timeline.rows {
             for obj in &row.lane_objects {
                 let curr_id = note_id;
                 note_id += 1;
@@ -121,33 +84,13 @@ impl PlaySession {
         }
 
         let windows = JudgeWindows::from_rank(parsed.header.rank);
-        let engine = PlayEngine::new(
-            play_notes,
-            windows,
-            parsed.header.total,
-            start_measure,
-            legacy_ln,
-            autoplay,
-        );
+        // 시작 마디 0, 레거시 롱노트, 오토플레이 고정
+        let engine = PlayEngine::new(play_notes, windows, parsed.header.total, 0, true, true);
 
         let mut audio = AudioEngine::new();
-        audio.playback_speed = 2.0f32.powf(speed_step as f32 / 12.0);
         if let Some(dir) = chart_dir {
             audio.load_samples(dir, &parsed.header.wav_table);
         }
-
-        let layout = KeyLayout::default_for_style(style);
-
-        let start_time_ms = if start_measure > 0 {
-            speed_scaled
-                .measure_starts
-                .iter()
-                .find(|m| m.measure == start_measure)
-                .map(|m| m.time_ms)
-                .unwrap_or(0.0)
-        } else {
-            0.0
-        };
 
         // Determine BGA file path (spec/09 sections 3 & 5)
         let mut bga_file = None;
@@ -179,119 +122,20 @@ impl PlaySession {
             }
         }
 
-        let playback_speed = 2.0f32.powf(speed_step as f32 / 12.0) as f64;
-        let mut total_duration_ms = speed_scaled.total_length_ms;
-
-        // Check BGA video duration (wait until video finishes)
-        if let Some(ref p) = bga_file {
-            let is_video = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|ext| {
-                    let lower = ext.to_ascii_lowercase();
-                    lower == "mp4" || lower == "webm" || lower == "avi" || lower == "wmv" || lower == "mpg" || lower == "mpeg"
-                })
-                .unwrap_or(false);
-            if is_video {
-                if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
-                    let scaled = dur / playback_speed;
-                    if scaled > total_duration_ms {
-                        total_duration_ms = scaled;
-                    }
-                }
-            }
-        }
-
-        // Check BGM audio files duration (wait until BGM finishes)
-        if let Some(dir) = chart_dir {
-            // 같은 음원 ID가 수천 번 반복되므로 ID당 한 번만 ffprobe를 호출한다
-            let mut seen_bgm_ids = std::collections::HashSet::new();
-            for ev in &parsed.events {
-                for bgm_id in &ev.bgm_wavs {
-                    if !seen_bgm_ids.insert(bgm_id) {
-                        continue;
-                    }
-                    if let Some(fname) = parsed.header.wav_table.get(bgm_id) {
-                        let exts = [".wav", ".ogg", ".flac", ".mp3"];
-                        if let Some(p) = AudioEngine::find_sound_file(dir, fname, &exts) {
-                            if let Some(dur) = bms_player::render::bga::query_media_duration_ms(&p) {
-                                let scaled = dur / playback_speed;
-                                if scaled > total_duration_ms {
-                                    total_duration_ms = scaled;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         Ok(Self {
-            chart_path: chart_dir.map(|p| p.to_path_buf()),
-            raw_bms_text: raw_text,
             parsed,
             timeline,
-            speed_scaled_timeline: speed_scaled,
-            speed_step,
             engine,
             audio,
             scroll: ScrollCalculator {
                 high_speed: 2.5,
                 ..Default::default()
             },
-            layout,
-            lane_option_1p: opt_1p,
-            lane_option_2p: opt_2p,
-            flip,
-            start_measure,
-            session_start_time: Instant::now(),
-            current_ms: start_time_ms,
+            current_ms: 0.0,
             last_frame_time: Instant::now(),
             last_bgm_row_idx: 0,
             bga_path: bga_file,
-            total_duration_ms,
         })
-    }
-
-    /// 현재 재생 시각이 속한 마디 (spec/09 9절 "현재 마디")
-    pub fn current_measure(&self) -> usize {
-        self.speed_scaled_timeline
-            .measure_starts
-            .iter()
-            .rev()
-            .find(|m| m.time_ms <= self.current_ms)
-            .map(|m| m.measure)
-            .unwrap_or(0)
-    }
-
-    /// 차트의 마지막 마디 (경계 고정용)
-    pub fn last_measure(&self) -> usize {
-        self.speed_scaled_timeline.measure_starts.last().map(|m| m.measure).unwrap_or(0)
-    }
-
-    /// 음악 배속 단계를 바꾸고 현재 마디에서 재시작 (spec/09 8절)
-    pub fn set_speed_step(&mut self, step: i32) {
-        let measure = self.current_measure();
-        self.speed_step = step.clamp(-12, 12);
-        self.restart(measure);
-    }
-
-    pub fn restart(&mut self, target_measure: usize) {
-        self.audio.stop_all();
-        if let Ok(new_sess) = PlaySession::new(
-            self.raw_bms_text.clone(),
-            "bms",
-            self.chart_path.as_deref(),
-            target_measure,
-            self.speed_step,
-            self.lane_option_1p,
-            self.lane_option_2p,
-            self.flip,
-            self.engine.judge.legacy_ln_mode,
-            self.engine.autoplay,
-        ) {
-            *self = new_sess;
-        }
     }
 }
 
@@ -385,94 +229,19 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     None
 }
 
-fn load_bms_chart(
-    path: &Path,
-    start_measure: usize,
-    speed_step: i32,
-    opt_1p: LaneOption,
-    opt_2p: LaneOption,
-    flip: bool,
-    legacy_ln: bool,
-    autoplay: bool,
-) -> Result<PlaySession, &'static str> {
+fn load_bms_chart(path: &Path) -> Result<PlaySession, &'static str> {
     let bytes = fs::read(path).map_err(|_| "Failed to read BMS file")?;
     let decoded = decode_bms_bytes(&bytes).map_err(|_| "Failed to decode BMS file")?;
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("bms");
-    let parent = path.parent();
-    PlaySession::new(
-        decoded,
-        ext,
-        parent,
-        start_measure,
-        speed_step,
-        opt_1p,
-        opt_2p,
-        flip,
-        legacy_ln,
-        autoplay,
-    )
+    PlaySession::new(decoded, ext, path.parent())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = env::args().collect();
-
-    let mut initial_bms_path: Option<PathBuf> = None;
-    let mut start_measure = 0;
-    let mut opt_1p = LaneOption::Off;
-    let mut opt_2p = LaneOption::Off;
-    let mut flip = false;
-    let mut legacy_ln = true;
-    let mut autoplay = true;
-
-    let mut i = 1;
-    while i < args.len() {
-        let arg = &args[i];
-        let upper = arg.to_ascii_uppercase();
-        if upper == "-TESTPLAY" || upper == "/TESTPLAY" {
-            autoplay = false;
-        } else if upper == "-FLIP" || upper == "/FLIP" {
-            flip = true;
-        } else if (upper == "-S" || upper == "/S") && i + 1 < args.len() {
-            i += 1;
-            if let Ok(m) = args[i].parse::<usize>() {
-                start_measure = m;
-            }
-        } else if (upper == "-L" || upper == "/L") && i + 1 < args.len() {
-            i += 1;
-            legacy_ln = args[i] == "1";
-        } else if (upper == "-RANMIR" || upper == "/RANMIR") && i + 1 < args.len() {
-            i += 1;
-            let parts: Vec<&str> = args[i].split(',').collect();
-            let parse_opt = |s: &str| match s.to_ascii_uppercase().as_str() {
-                "RANDOM" => LaneOption::Random,
-                "MIRROR" => LaneOption::Mirror,
-                "ROTATE" => LaneOption::Rotate,
-                "CROSS" => LaneOption::Cross,
-                "XROTATE" => LaneOption::CrossRotate,
-                "SPLIT" => LaneOption::Split,
-                "ODDEVEN" => LaneOption::OddEven,
-                "SPREAD" => LaneOption::Spread,
-                _ => LaneOption::Off,
-            };
-            if !parts.is_empty() {
-                opt_1p = parse_opt(parts[0]);
-                opt_2p = if parts.len() > 1 {
-                    parse_opt(parts[1])
-                } else {
-                    opt_1p
-                };
-            }
-        } else if !arg.starts_with('-') && !arg.starts_with('/') {
-            let p = PathBuf::from(arg);
-            if p.is_file() {
-                initial_bms_path = Some(p);
-            }
-        }
-        i += 1;
-    }
+    // 인자로 넘어온 첫 번째 실제 파일을 차트로 사용한다
+    let initial_bms_path: Option<PathBuf> = env::args().skip(1).map(PathBuf::from).find(|p| p.is_file());
 
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
@@ -485,19 +254,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut pixels = Pixels::new(CANVAS_WIDTH as u32, CANVAS_HEIGHT as u32, surface_texture)?;
 
     let mut visual = VisualRenderer::new();
-    let mut input = InputState::new();
 
     let mut scene = if let Some(ref path) = initial_bms_path {
-        match load_bms_chart(
-            path,
-            start_measure,
-            0,
-            opt_1p,
-            opt_2p,
-            flip,
-            legacy_ln,
-            autoplay,
-        ) {
+        match load_bms_chart(path) {
             Ok(sess) => {
                 sync_session_bga(&mut visual, &sess);
                 AppScene::Playing(sess)
@@ -508,13 +267,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         AppScene::Standby
     };
 
-    let mut held_lanes = [false; 20];
-    // 음악 배속 키 상태: [7 (−), 8 (+)] — 둘을 동시에 누르면 리셋
-    let mut speed_keys_held = [false; 2];
-    let mut auto_replay = true;
+    // 오토플레이 전용이므로 눌린 레인은 없다 (키빔은 판정 이벤트로만 켜진다)
+    let held_lanes = [false; 20];
     let mut cursor_canvas_pos = (0.0f64, 0.0f64);
     let mut window_size = (CANVAS_WIDTH as f64, CANVAS_HEIGHT as f64);
-    let _start_instant = Instant::now();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Poll;
@@ -565,17 +321,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let cx = lane_x_positions[lane] + lw / 2;
                             let l_color = bms_player::render::procedural::ProceduralTextures::get_lane_color(sess.parsed.play_style, lane);
                             visual.trigger_hit_explosion(cx, judge_y, grade, l_color);
-                            if sess.engine.autoplay {
-                                visual.trigger_key_down(lane);
-                            }
+                            visual.trigger_key_down(lane);
                         }
 
                         if let Some((grade, timing, _)) = sess.engine.judge.last_judge {
                             visual.trigger_judge_popup(grade, timing);
                         }
 
-                        while sess.last_bgm_row_idx < sess.speed_scaled_timeline.rows.len() {
-                            let row = &sess.speed_scaled_timeline.rows[sess.last_bgm_row_idx];
+                        while sess.last_bgm_row_idx < sess.timeline.rows.len() {
+                            let row = &sess.timeline.rows[sess.last_bgm_row_idx];
                             if row.time_ms <= sess.current_ms {
                                 for bgm in &row.bgm_wavs {
                                     sess.audio.play_bgm(bgm);
@@ -587,7 +341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
 
                         let mut curr_bpm = sess.parsed.header.base_bpm;
-                        for row in &sess.speed_scaled_timeline.rows {
+                        for row in &sess.timeline.rows {
                             if row.time_ms <= sess.current_ms {
                                 if let Some(b) = row.bpm_change {
                                     curr_bpm = b.abs();
@@ -599,7 +353,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                         visual.render_frame(
                             sess.parsed.play_style,
-                            &sess.speed_scaled_timeline,
+                            &sess.timeline,
                             &sess.engine.notes,
                             sess.current_ms,
                             &sess.scroll,
@@ -608,25 +362,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             &sess.parsed.header.title,
                             &sess.parsed.header.artist,
                             curr_bpm,
-                            sess.engine.autoplay,
-                            auto_replay,
-                            sess.lane_option_1p,
                         );
-
-                        // 자동 리플레이: 곡(노트, BGA 영상, BGM 음원) 종료 후 1.2초 뒤 자동으로 처음부터 다시 시작
-                        let total_time = sess.total_duration_ms.max(sess.speed_scaled_timeline.total_length_ms);
-                        let video_playing = visual.bga.is_video_playing();
-                        let bgm_playing = sess.audio.is_bgm_playing();
-
-                        if auto_replay
-                            && !video_playing
-                            && !bgm_playing
-                            && total_time > 0.0
-                            && sess.current_ms >= total_time + 1200.0
-                        {
-                            sess.restart(0);
-                            sync_session_bga(&mut visual, sess);
-                        }
                     }
                 }
 
@@ -661,34 +397,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     button: MouseButton::Left,
                     ..
                 } => {
-                    match &scene {
-                        AppScene::Standby => {
-                            if let Some(path) = open_bms_file_dialog() {
-                                if let Ok(new_sess) = load_bms_chart(&path, 0, 0, opt_1p, opt_2p, flip, legacy_ln, autoplay) {
-                                    sync_session_bga(&mut visual, &new_sess);
-                                    scene = AppScene::Playing(new_sess);
-                                }
-                            }
-                        }
+                    // 대기 화면은 아무 곳이나, 플레이 중에는 [다른 BMS 차트 불러오기] 버튼 영역(x: 760..=1240, y: 530..=570)만 반응
+                    let clicked_open = match &scene {
+                        AppScene::Standby => true,
                         AppScene::Playing(_) => {
-                            // [📂 다른 BMS 차트 불러오기] 버튼 영역: x: 760..=1240, y: 530..=570
-                            if cursor_canvas_pos.0 >= 760.0
+                            cursor_canvas_pos.0 >= 760.0
                                 && cursor_canvas_pos.0 <= 1240.0
                                 && cursor_canvas_pos.1 >= 530.0
                                 && cursor_canvas_pos.1 <= 570.0
-                            {
-                                if let Some(path) = open_bms_file_dialog() {
-                                    if let Ok(new_sess) = load_bms_chart(&path, 0, 0, opt_1p, opt_2p, flip, legacy_ln, autoplay) {
-                                        sync_session_bga(&mut visual, &new_sess);
-                                        scene = AppScene::Playing(new_sess);
-                                    }
-                                }
+                        }
+                    };
+                    if clicked_open {
+                        if let Some(path) = open_bms_file_dialog() {
+                            if let Ok(new_sess) = load_bms_chart(&path) {
+                                sync_session_bga(&mut visual, &new_sess);
+                                scene = AppScene::Playing(new_sess);
                             }
                         }
                     }
                 }
                 WindowEvent::DroppedFile(path) => {
-                    if let Ok(new_sess) = load_bms_chart(&path, 0, 0, opt_1p, opt_2p, flip, legacy_ln, autoplay) {
+                    if let Ok(new_sess) = load_bms_chart(&path) {
                         sync_session_bga(&mut visual, &new_sess);
                         scene = AppScene::Playing(new_sess);
                     }
@@ -697,159 +426,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     input:
                         KeyboardInput {
                             virtual_keycode: Some(key),
-                            state,
+                            state: ElementState::Pressed,
                             ..
                         },
                     ..
-                } => {
-                    let is_down = state == ElementState::Pressed;
-                    input.on_key_event(key, is_down);
-
-                    if is_down && key == VirtualKeyCode::F7 {
-                        auto_replay = !auto_replay;
-                    }
-
-                    let speed_key = match key {
-                        VirtualKeyCode::Key7 => Some(0),
-                        VirtualKeyCode::Key8 => Some(1),
-                        _ => None,
-                    };
-                    if let Some(idx) = speed_key {
-                        speed_keys_held[idx] = is_down;
-                    }
-
-                    match &mut scene {
-                        AppScene::Standby => {
-                            if is_down && (key == VirtualKeyCode::Space || key == VirtualKeyCode::D) {
-                                let demo_bms = create_sample_demo_bms();
-                                if let Ok(sess) = PlaySession::new(
-                                    demo_bms,
-                                    "bms",
-                                    None,
-                                    0,
-                                    0,
-                                    opt_1p,
-                                    opt_2p,
-                                    flip,
-                                    legacy_ln,
-                                    autoplay,
-                                ) {
-                                    sync_session_bga(&mut visual, &sess);
-                                    scene = AppScene::Playing(sess);
-                                }
-                            }
-                        }
-                        AppScene::Playing(sess) => {
-                            if let (Some(idx), true) = (speed_key, is_down) {
-                                let step = if speed_keys_held[0] && speed_keys_held[1] {
-                                    0
-                                } else if idx == 0 {
-                                    sess.speed_step - 1
-                                } else {
-                                    sess.speed_step + 1
-                                };
-                                sess.set_speed_step(step);
-                                sync_session_bga(&mut visual, sess);
-                            }
-
-                            if let Some(lane) = sess.layout.get_lane_for_key(key) {
-                                held_lanes[lane] = is_down;
-                                if is_down {
-                                    visual.trigger_key_down(lane);
-                                    if let Some(wav) = sess.engine.on_key_down(lane, sess.current_ms) {
-                                        sess.audio.play_keysound(&wav);
-                                    }
-                                } else {
-                                    sess.engine.on_key_up(lane, sess.current_ms);
-                                }
-                            }
-
-                            if is_down {
-                                match key {
-                                    VirtualKeyCode::F10 => {
-                                        sess.engine.autoplay = !sess.engine.autoplay;
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::Space => {
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::F9 => {
-                                        sess.lane_option_1p = if sess.lane_option_1p == LaneOption::Random {
-                                            LaneOption::Off
-                                        } else {
-                                            LaneOption::Random
-                                        };
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::F8 => {
-                                        sess.lane_option_1p = if sess.lane_option_1p == LaneOption::Mirror {
-                                            LaneOption::Off
-                                        } else {
-                                            LaneOption::Mirror
-                                        };
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::Back => {
-                                        sess.lane_option_1p = LaneOption::Off;
-                                        sess.lane_option_2p = LaneOption::Off;
-                                        sess.flip = false;
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::F5 => {
-                                        sess.restart(0);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::Key1 | VirtualKeyCode::F3 | VirtualKeyCode::LBracket => {
-                                        sess.scroll.high_speed = (sess.scroll.high_speed - 0.25).max(0.25);
-                                    }
-                                    VirtualKeyCode::Key2 | VirtualKeyCode::F4 | VirtualKeyCode::RBracket => {
-                                        sess.scroll.high_speed = (sess.scroll.high_speed + 0.25).min(10.0);
-                                    }
-                                    VirtualKeyCode::Key5 => {
-                                        sess.scroll.lock_mode = sess.scroll.lock_mode.prev();
-                                    }
-                                    VirtualKeyCode::Key6 => {
-                                        sess.scroll.lock_mode = sess.scroll.lock_mode.next();
-                                    }
-                                    VirtualKeyCode::Up => {
-                                        let step = if input.is_held(VirtualKeyCode::LShift) || input.is_held(VirtualKeyCode::RShift) { 4 } else { 1 };
-                                        let next_m = (sess.current_measure() + step).min(sess.last_measure());
-                                        sess.restart(next_m);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::Down => {
-                                        let step = if input.is_held(VirtualKeyCode::LShift) || input.is_held(VirtualKeyCode::RShift) { 4 } else { 1 };
-                                        let prev_m = sess.current_measure().saturating_sub(step);
-                                        sess.restart(prev_m);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::PageUp => {
-                                        let next_m = (sess.current_measure() + 4).min(sess.last_measure());
-                                        sess.restart(next_m);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::PageDown => {
-                                        let prev_m = sess.current_measure().saturating_sub(4);
-                                        sess.restart(prev_m);
-                                        sync_session_bga(&mut visual, sess);
-                                    }
-                                    VirtualKeyCode::Key3 => {
-                                        sess.audio.master_vol = (sess.audio.master_vol - 0.05).max(0.0);
-                                    }
-                                    VirtualKeyCode::Key4 => {
-                                        sess.audio.master_vol = (sess.audio.master_vol + 0.05).min(1.0);
-                                    }
-                                    _ => {}
-                                }
+                } => match &mut scene {
+                    AppScene::Standby => {
+                        if key == VirtualKeyCode::Space || key == VirtualKeyCode::D {
+                            if let Ok(sess) = PlaySession::new(create_sample_demo_bms(), "bms", None) {
+                                sync_session_bga(&mut visual, &sess);
+                                scene = AppScene::Playing(sess);
                             }
                         }
                     }
-                }
+                    AppScene::Playing(sess) => match key {
+                        VirtualKeyCode::Key1 | VirtualKeyCode::F3 | VirtualKeyCode::LBracket => {
+                            sess.scroll.high_speed = (sess.scroll.high_speed - 0.25).max(0.25);
+                        }
+                        VirtualKeyCode::Key2 | VirtualKeyCode::F4 | VirtualKeyCode::RBracket => {
+                            sess.scroll.high_speed = (sess.scroll.high_speed + 0.25).min(10.0);
+                        }
+                        _ => {}
+                    },
+                },
                 _ => {}
             },
             _ => {}

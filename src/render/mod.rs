@@ -6,7 +6,6 @@ pub mod procedural;
 use crate::bms::parser::NoteKind;
 use crate::bms::style::PlayStyle;
 use crate::judge::{JudgeGrade, TimingIndicator};
-use crate::options::LaneOption;
 use crate::render::bga::BgaPlayer;
 use crate::render::canvas::{Canvas, Color, CANVAS_HEIGHT, CANVAS_WIDTH};
 use crate::render::font::FontRenderer;
@@ -99,9 +98,6 @@ impl VisualRenderer {
         chart_title: &str,
         chart_artist: &str,
         current_bpm: f64,
-        autoplay: bool,
-        auto_replay: bool,
-        lane_option: LaneOption,
     ) {
         // 1. Dark background floor #0A0814
         self.canvas.clear(Color::from_hex(0x0A0814));
@@ -317,7 +313,7 @@ impl VisualRenderer {
         self.font.draw_text(&mut self.canvas, play_x + pillar_w + 4, gauge_y + 18, &gauge_text, Color::from_hex(0xFFEFD0), 12.0);
 
         // 10. Judgement text popup & combo (spec/14 section 7)
-        if let Some((grade, timing, age_ms)) = self.judge_popup {
+        if let Some((grade, _, age_ms)) = self.judge_popup {
             let center_x = play_x + play_w / 2;
             let popup_y = judge_y - 120;
 
@@ -343,15 +339,6 @@ impl VisualRenderer {
                 Color::from_hex(0x07060F),
                 font_size,
             );
-
-            // FAST / SLOW badge
-            if grade != JudgeGrade::PGreat && !autoplay {
-                let (badge_str, badge_c) = match timing {
-                    TimingIndicator::Fast => ("FAST", Color::from_hex(0x8FD3FF)),
-                    TimingIndicator::Slow => ("SLOW", Color::from_hex(0xFF9E7A)),
-                };
-                self.font.draw_text(&mut self.canvas, center_x - 14, popup_y - 32, badge_str, badge_c, 12.0);
-            }
 
             // Draw combo below with spacious, clean separation
             if judge_state.combo > 0 {
@@ -483,60 +470,9 @@ impl VisualRenderer {
         self.canvas.fill_rect(info_x + 16, py, info_w - 32, 1, Color::from_hex(0x2A2445));
         py += 14;
 
-        // 6. Speed & Lock mode (노트 간격 배속)
+        // 6. 하이스피드 (노트 간격 배속)
         let hs_str = format!("노트 간격: x{:.2}", scroll.high_speed);
         self.font.draw_text(&mut self.canvas, info_x + 16, py, &hs_str, Color::from_hex(0xFFEFD0), 13.0);
-        py += 20;
-        let lock_str = match scroll.lock_mode {
-            crate::scroll::SpeedLockMode::None => "배속 고정: 끔",
-            crate::scroll::SpeedLockMode::Max => "배속 고정: 최대",
-            crate::scroll::SpeedLockMode::Min => "배속 고정: 최소",
-            crate::scroll::SpeedLockMode::MainNotes => "배속 고정: 주요 노트",
-            crate::scroll::SpeedLockMode::MainTime => "배속 고정: 주요 시간",
-            crate::scroll::SpeedLockMode::RegularSpeed => "배속 고정: 일정 속도",
-        };
-        self.font.draw_text(&mut self.canvas, info_x + 16, py, lock_str, Color::from_hex(0x9A93B8), 13.0);
-        py += 26;
-
-        // Status badges at bottom right of info panel
-        if autoplay {
-            self.canvas.fill_rect(info_x + 16, py, 96, 20, Color::from_hex(0xFFB347));
-            self.font.draw_text(&mut self.canvas, info_x + 20, py + 3, "자동 재생", Color::from_hex(0x0A0814), 12.0);
-        } else {
-            self.canvas.draw_rect_outline(info_x + 16, py, 96, 20, Color::from_hex(0x4A4468));
-            self.font.draw_text(&mut self.canvas, info_x + 20, py + 3, "수동 플레이", Color::from_hex(0x9A93B8), 12.0);
-        }
-
-        if auto_replay {
-            self.canvas.fill_rect(info_x + 120, py, 110, 20, Color::from_hex(0x58C26A));
-            self.font.draw_text(&mut self.canvas, info_x + 124, py + 3, "자동 리플레이", Color::from_hex(0x0A0814), 12.0);
-        } else {
-            self.canvas.draw_rect_outline(info_x + 120, py, 110, 20, Color::from_hex(0x4A4468));
-            self.font.draw_text(&mut self.canvas, info_x + 124, py + 3, "리플레이 끔", Color::from_hex(0x9A93B8), 12.0);
-        }
-        py += 26;
-
-        if judge_state.legacy_ln_mode {
-            self.font.draw_text(&mut self.canvas, info_x + 16, py + 3, "롱노트: 레거시 모드", Color::from_hex(0x8FD3FF), 12.0);
-        } else {
-            self.font.draw_text(&mut self.canvas, info_x + 16, py + 3, "롱노트: 신규 모드", Color::from_hex(0xE2487D), 12.0);
-        }
-        py += 22;
-
-        if lane_option != LaneOption::Off {
-            let opt_name = match lane_option {
-                LaneOption::Mirror => "옵션: 미러",
-                LaneOption::Random => "옵션: 랜덤",
-                LaneOption::Rotate => "옵션: 로테이트",
-                LaneOption::Cross => "옵션: 크로스",
-                LaneOption::CrossRotate => "옵션: 크로스+로테이트",
-                LaneOption::Split => "옵션: 스플릿",
-                LaneOption::OddEven => "옵션: 홀짝",
-                LaneOption::Spread => "옵션: 스프레드",
-                LaneOption::Off => "",
-            };
-            self.font.draw_text(&mut self.canvas, info_x + 16, py, opt_name, Color::from_hex(0xFFD35C), 13.0);
-        }
 
         // 12. BGA Frame (x=760, y=40, 480x480) (spec/14 section 10)
         let bga_x: i32 = 760;
@@ -634,7 +570,7 @@ impl VisualRenderer {
 
         // 2. Centered Operation Card for 1P Keyboard
         let box_w = 720;
-        let box_h = 320;
+        let box_h = 186;
         let box_x = center_x - box_w / 2;
         let box_y = 270;
 
@@ -657,46 +593,31 @@ impl VisualRenderer {
             &mut self.canvas,
             center_x,
             box_y + 11,
-            "[ 조작 안내 - 1P 건반 플레이어 배치 ]",
+            "[ 조작 안내 ]",
             Color::from_hex(0xFFEFD0),
             15.0,
         );
 
-        // Content Rows (1P Exclusive, spacious, highly legible)
+        // Content Rows
         let label_x = box_x + 36;
-        let val_x = box_x + 210;
+        let val_x = box_x + 250;
         let mut row_y = box_y + 58;
 
-        // Row 1: 1P Keys
-        self.font.draw_text(&mut self.canvas, label_x, row_y, "1P 건반 (7건반):", Color::from_hex(0x8FD3FF), 14.0);
-        self.font.draw_text(&mut self.canvas, val_x, row_y, "Z ,   S ,   X ,   D ,   C ,   F ,   V", Color::from_hex(0xFFFFFF), 15.0);
-        row_y += 38;
-
-        // Row 2: Scratch
-        self.font.draw_text(&mut self.canvas, label_x, row_y, "스크래치:", Color::from_hex(0xFF8A98), 14.0);
-        self.font.draw_text(&mut self.canvas, val_x, row_y, "LShift (왼쪽 쉬프트)", Color::from_hex(0xFFD6DC), 14.0);
-        row_y += 38;
-
-        // Row 3: Hi-Speed / Note Distance ([ / ])
+        // Row 1: Hi-Speed / Note Distance
         self.font.draw_text(&mut self.canvas, label_x, row_y, "노트 간격 (하이스피드):", Color::from_hex(0xFFE066), 14.0);
-        self.font.draw_text(&mut self.canvas, val_x, row_y, "[  /  ]  (노트 스크롤 속도 조절)", Color::from_hex(0xFFF2AA), 14.0);
+        self.font.draw_text(&mut self.canvas, val_x, row_y, "[  /  ]   또는   1  /  2   (노트 스크롤 속도 조절)", Color::from_hex(0xFFF2AA), 14.0);
         row_y += 38;
 
-        // Row 4: Play Controls
-        self.font.draw_text(&mut self.canvas, label_x, row_y, "재생 제어:", Color::from_hex(0xFFA040), 14.0);
-        self.font.draw_text(&mut self.canvas, val_x, row_y, "SPACE: 재시작   |   F7: 자동 리플레이   |   F10: 오토플레이", Color::from_hex(0xFFE2C2), 13.5);
-        row_y += 38;
-
-        // Row 5: Utilities
-        self.font.draw_text(&mut self.canvas, label_x, row_y, "마디 및 편의:", Color::from_hex(0xB5A8E0), 14.0);
-        self.font.draw_text(&mut self.canvas, val_x, row_y, "↑/↓: 1마디  |  Shift+↑/↓ (PgUp/Dn): 4마디  |  F9: 랜덤", Color::from_hex(0xDED7F5), 13.5);
+        // Row 2: Autoplay
+        self.font.draw_text(&mut self.canvas, label_x, row_y, "오토플레이:", Color::from_hex(0xFFA040), 14.0);
+        self.font.draw_text(&mut self.canvas, val_x, row_y, "항상 켜져 있어 차트가 자동으로 연주됩니다", Color::from_hex(0xFFE2C2), 14.0);
 
         // Bottom Divider & Help Tip
-        self.canvas.fill_rect(box_x + 20, box_y + 268, box_w - 40, 1, Color::from_hex(0x2C264D));
+        self.canvas.fill_rect(box_x + 20, box_y + 134, box_w - 40, 1, Color::from_hex(0x2C264D));
         self.font.draw_text_centered(
             &mut self.canvas,
             center_x,
-            box_y + 282,
+            box_y + 150,
             "※ 화면 아무 곳이나 마우스로 클릭하면 BMS 차트 파일 열기 창이 열립니다",
             Color::from_hex(0x58C26A),
             13.0,
