@@ -27,6 +27,10 @@ enum AppScene {
 }
 
 struct PlaySession {
+    // 처음부터 다시 시작(자동 리플레이)할 때 같은 차트를 다시 만들기 위한 원본
+    raw_text: String,
+    ext: String,
+    chart_dir: Option<PathBuf>,
     parsed: ParsedBms,
     timeline: Timeline,
     engine: PlayEngine,
@@ -36,6 +40,8 @@ struct PlaySession {
     last_frame_time: Instant,
     last_bgm_row_idx: usize,
     bga_path: Option<PathBuf>,
+    /// 노트, BGA 영상, BGM 음원 중 가장 늦게 끝나는 시각 (자동 리플레이 기준)
+    total_duration_ms: f64,
 }
 
 impl PlaySession {
@@ -122,7 +128,50 @@ impl PlaySession {
             }
         }
 
+        let mut total_duration_ms = timeline.total_length_ms;
+
+        // Check BGA video duration (wait until video finishes)
+        if let Some(ref p) = bga_file {
+            let is_video = p
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|ext| {
+                    let lower = ext.to_ascii_lowercase();
+                    lower == "mp4" || lower == "webm" || lower == "avi" || lower == "wmv" || lower == "mpg" || lower == "mpeg"
+                })
+                .unwrap_or(false);
+            if is_video {
+                if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
+                    total_duration_ms = total_duration_ms.max(dur);
+                }
+            }
+        }
+
+        // Check BGM audio files duration (wait until BGM finishes)
+        if let Some(dir) = chart_dir {
+            // 같은 음원 ID가 수천 번 반복되므로 ID당 한 번만 ffprobe를 호출한다
+            let mut seen_bgm_ids = std::collections::HashSet::new();
+            for ev in &parsed.events {
+                for bgm_id in &ev.bgm_wavs {
+                    if !seen_bgm_ids.insert(bgm_id) {
+                        continue;
+                    }
+                    if let Some(fname) = parsed.header.wav_table.get(bgm_id) {
+                        let exts = [".wav", ".ogg", ".flac", ".mp3"];
+                        if let Some(p) = AudioEngine::find_sound_file(dir, fname, &exts) {
+                            if let Some(dur) = bms_player::render::bga::query_media_duration_ms(&p) {
+                                total_duration_ms = total_duration_ms.max(dur);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Ok(Self {
+            raw_text,
+            ext: ext.to_string(),
+            chart_dir: chart_dir.map(|p| p.to_path_buf()),
             parsed,
             timeline,
             engine,
@@ -135,7 +184,17 @@ impl PlaySession {
             last_frame_time: Instant::now(),
             last_bgm_row_idx: 0,
             bga_path: bga_file,
+            total_duration_ms,
         })
+    }
+
+    /// 같은 차트를 처음부터 다시 시작한다. 하이스피드는 현재 값을 유지한다.
+    fn restart(&mut self) {
+        self.audio.stop_all();
+        if let Ok(mut new_sess) = PlaySession::new(self.raw_text.clone(), &self.ext, self.chart_dir.as_deref()) {
+            new_sess.scroll.high_speed = self.scroll.high_speed;
+            *self = new_sess;
+        }
     }
 }
 
@@ -363,6 +422,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             &sess.parsed.header.artist,
                             curr_bpm,
                         );
+
+                        // 자동 리플레이: 곡(노트, BGA 영상, BGM 음원) 종료 후 1.2초 뒤 자동으로 처음부터 다시 시작
+                        let total_time = sess.total_duration_ms.max(sess.timeline.total_length_ms);
+                        let video_playing = visual.bga.is_video_playing();
+                        let bgm_playing = sess.audio.is_bgm_playing();
+
+                        if !video_playing
+                            && !bgm_playing
+                            && total_time > 0.0
+                            && sess.current_ms >= total_time + 1200.0
+                        {
+                            sess.restart();
+                            sync_session_bga(&mut visual, sess);
+                        }
                     }
                 }
 
