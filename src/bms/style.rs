@@ -1,4 +1,4 @@
-// BMS PlayStyle detection and channel-to-lane mapping per spec/04-lane-layouts.md
+// BMS PlayStyle detection and channel-to-lane mapping
 
 use std::collections::HashSet;
 

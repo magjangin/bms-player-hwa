@@ -1,4 +1,4 @@
-// Encoding detector and decoder for BMS files according to spec/02-bms-format.md
+// Encoding detector and decoder for BMS files
 
 pub fn decode_bms_bytes(bytes: &[u8]) -> Result<String, &'static str> {
     if bytes.is_empty() {

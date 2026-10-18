@@ -18,7 +18,7 @@ pub struct AudioEngine {
     pub master_vol: f32, // 0.0 .. 1.0
     pub keysound_vol: f32,
     pub bgm_vol: f32,
-    pub playback_speed: f32, // 음악 배속 s = 2^(k/12), spec/03 7절
+    pub playback_speed: f32, // 음악 배속 s = 2^(k/12)
 }
 
 impl AudioEngine {
@@ -44,7 +44,7 @@ impl AudioEngine {
         }
     }
 
-    /// Load and cache sound samples according to spec/09 section 2
+    /// Load and cache sound samples
     pub fn load_samples(&mut self, base_dir: &Path, wav_table: &HashMap<String, String>) {
         let exts = [".wav", ".ogg", ".flac", ".mp3"];
 
@@ -76,7 +76,7 @@ impl AudioEngine {
             }
         }
 
-        // Recursive search in subdirectories (spec/09 section 2.3)
+        // Recursive search in subdirectories
         Self::recursive_find(base_dir, stem, exts)
     }
 

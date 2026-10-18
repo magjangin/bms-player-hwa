@@ -1,4 +1,4 @@
-// Lane placement options (Random, Mirror, etc.) per spec/05-lane-options.md
+// Lane placement options (Random, Mirror, etc.)
 
 use crate::bms::style::PlayStyle;
 use rand::seq::SliceRandom;
@@ -197,7 +197,7 @@ impl LaneRemapper {
                     map[10 + orig_key] = dest_lane;
                 }
             } else {
-                // Flip swaps 1P and 2P sides and scratches (spec/05 section 3)
+                // Flip swaps 1P and 2P sides and scratches
                 // 1P option applies to 2P lanes, 2P option applies to 1P lanes
                 for (dest_idx, &orig_key) in perm_2p.iter().enumerate() {
                     let dest_lane = dest_idx + 1; // 1P destination

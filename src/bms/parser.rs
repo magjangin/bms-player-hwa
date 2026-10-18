@@ -1,4 +1,4 @@
-// BMS chart parser per spec/02-bms-format.md, spec/03-chart-timing.md, spec/04-lane-layouts.md
+// BMS chart parser
 
 use crate::bms::style::{detect_play_style, map_channel_to_lane, ChannelNoteKind, PlayStyle};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -499,7 +499,7 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                         }
                     }
                 } else {
-                    // Unmapped note channel is read as BGM (spec/02 section 6)
+                    // Unmapped note channel is read as BGM
                     entry.bgms.push(slot.val);
                 }
             }
@@ -532,7 +532,7 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
     });
 
     // -------------------------------------------------------------
-    // Long note resolution (spec/02 section 7)
+    // Long note resolution
     // 1. 5x/6x markers: For each lane, pair start and next marker as end.
     //    Unpaired last marker becomes regular note.
     // -------------------------------------------------------------
@@ -561,7 +561,7 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
     }
 
     // -------------------------------------------------------------
-    // 2. #LNOBJ resolution (spec/02 section 7.2)
+    // 2. #LNOBJ resolution
     //    For regular notes whose wav_id == lnobj:
     //    If the immediately preceding object in the same lane is a Regular note,
     //    that note becomes Start, and this LNOBJ note becomes End.
@@ -588,7 +588,7 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
     }
 
     // -------------------------------------------------------------
-    // Post-processing (spec/02 section 9):
+    // Post-processing:
     // If measure 0 contains any non-transparent note, insert an empty 4/4 measure at the front
     // (all measure numbers increment by 1).
     // -------------------------------------------------------------
@@ -626,9 +626,9 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
 }
 
 impl ParsedBms {
-    /// Applies real-world chart compensations per spec/09 sections 4 & 5
+    /// Applies real-world chart compensations
     pub fn apply_compensations(&mut self, chart_dir: Option<&std::path::Path>) {
-        // 1. BGM compensation (spec/09 section 4)
+        // 1. BGM compensation
         let has_any_bgm = self.events.iter().any(|ev| !ev.bgm_wavs.is_empty());
         if !has_any_bgm {
             let mut used_in_lanes = HashSet::new();
@@ -705,7 +705,7 @@ impl ParsedBms {
             }
         }
 
-        // 2. Video BGA compensation (spec/09 section 5)
+        // 2. Video BGA compensation
         let has_any_bga = self.events.iter().any(|ev| ev.bga_base.is_some() || ev.bga_layer.is_some());
         if !has_any_bga {
             let mut selected_bga_id: Option<String> = None;

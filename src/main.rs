@@ -98,7 +98,7 @@ impl PlaySession {
             audio.load_samples(dir, &parsed.header.wav_table);
         }
 
-        // Determine BGA file path (spec/09 sections 3 & 5)
+        // Determine BGA file path
         let mut bga_file = None;
         if let Some(dir) = chart_dir {
             for ev in &parsed.events {

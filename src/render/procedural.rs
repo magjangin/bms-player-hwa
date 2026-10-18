@@ -1,4 +1,4 @@
-// Procedural asset textures and baking according to spec/14-visual-design.md
+// Procedural asset textures and baking
 
 use crate::bms::style::PlayStyle;
 use crate::judge::JudgeGrade;
@@ -14,7 +14,7 @@ impl ProceduralTextures {
         Self {}
     }
 
-    /// Lane color scheme per spec/14 section 1
+    /// Lane color scheme
     pub fn get_lane_color(style: PlayStyle, lane: usize) -> Color {
         // Colors:
         let white = Color::from_hex(0xF2F0FA);
@@ -57,7 +57,7 @@ impl ProceduralTextures {
         }
     }
 
-    /// Renders a procedurally generated note at (x, y) with width `w` and height 14 (spec/14 section 3.1)
+    /// Renders a procedurally generated note at (x, y) with width `w` and height 14
     pub fn draw_note(canvas: &mut Canvas, x: i32, y: i32, w: i32, base_color: Color) {
         let h = 14;
         for j in 0..h {
@@ -110,7 +110,7 @@ impl ProceduralTextures {
         }
     }
 
-    /// Renders a procedurally generated long note body (spec/14 section 3.2)
+    /// Renders a procedurally generated long note body
     pub fn draw_ln_body(
         canvas: &mut Canvas,
         x: i32,
@@ -371,7 +371,7 @@ impl ProceduralTextures {
         }
     }
 
-    /// Draws metallic side frame pillar (spec/14 section 3.4)
+    /// Draws metallic side frame pillar
     pub fn draw_pillar(canvas: &mut Canvas, x: i32, y: i32, w: i32, h: i32) {
         let top_c = Color::from_hex(0x4B4666);
         let bot_c = Color::from_hex(0x1C1932);
@@ -383,7 +383,7 @@ impl ProceduralTextures {
         canvas.fill_rect(x + w - 1, y, 1, h, Color::from_hex(0x07060F));
     }
 
-    /// Draws 3D keycaps and scratch turntable (spec/14 section 3.6)
+    /// Draws 3D keycaps and scratch turntable
     pub fn draw_keycap(
         canvas: &mut Canvas,
         x: i32,
@@ -463,7 +463,7 @@ impl ProceduralTextures {
         }
     }
 
-    /// Renders 50-step segmented arcade life gauge (spec/14 section 9)
+    /// Renders 50-step segmented arcade life gauge
     pub fn draw_gauge(canvas: &mut Canvas, x: i32, y: i32, w: i32, gauge_val: f64) {
         let total_blocks = 50;
         let clear_block = 40; // 80% mark

@@ -85,7 +85,7 @@ impl VisualRenderer {
         }
     }
 
-    /// Complete arcade frame rendering adhering strictly to spec/14-visual-design.md
+    /// Complete arcade frame rendering
     pub fn render_frame(
         &mut self,
         style: PlayStyle,
@@ -105,7 +105,7 @@ impl VisualRenderer {
         let active_lanes = style.active_lanes();
         let is_double = style.is_double();
 
-        // 2. Play area geometry (spec/14 section 2)
+        // 2. Play area geometry
         let play_x = 40;
         let play_y = 32;
         let pillar_w = 12;
@@ -260,7 +260,7 @@ impl VisualRenderer {
             }
         }
 
-        // 6. Draw Judgement Line: height 4, #FFB347 with additive glow (spec/14 section 3.4)
+        // 6. Draw Judgement Line: height 4, #FFB347 with additive glow
         self.canvas.fill_rect(
             play_x + pillar_w,
             judge_y,
@@ -302,7 +302,7 @@ impl VisualRenderer {
             );
         }
 
-        // 9. 50-step segmented life gauge (spec/14 section 9)
+        // 9. 50-step segmented life gauge
         let gauge_y = key_housing_y + 64;
         let gauge_w = total_lanes_w + center_pillar_w;
         ProceduralTextures::draw_gauge(&mut self.canvas, play_x + pillar_w, gauge_y, gauge_w, judge_state.gauge);
@@ -312,7 +312,7 @@ impl VisualRenderer {
         let gauge_text = format!("게이지: {:>3}%", gauge_pct);
         self.font.draw_text(&mut self.canvas, play_x + pillar_w + 4, gauge_y + 18, &gauge_text, Color::from_hex(0xFFEFD0), 12.0);
 
-        // 10. Judgement text popup & combo (spec/14 section 7)
+        // 10. Judgement text popup & combo
         if let Some((grade, _, age_ms)) = self.judge_popup {
             let center_x = play_x + play_w / 2;
             let popup_y = judge_y - 120;
@@ -357,7 +357,7 @@ impl VisualRenderer {
             }
         }
 
-        // 11. Right Information Panels (spec/14 section 8)
+        // 11. Right Information Panels
         let info_x = play_x + play_w + 28;
         let info_w = 260;
 
@@ -437,7 +437,7 @@ impl VisualRenderer {
         self.canvas.fill_rect(info_x + 16, py, info_w - 32, 1, Color::from_hex(0x2A2445));
         py += 14;
 
-        // 4. Judgement breakdown table (spec/14 section 0: UI is Korean, judgements keep English abbreviations)
+        // 4. Judgement breakdown table (UI is Korean, judgements keep English abbreviations)
         let judge_rows = [
             ("PGREAT", judge_state.counts.pgreat, Color::from_hex(0xFFC24A)),
             ("GREAT", judge_state.counts.great, Color::from_hex(0xF08A24)),
@@ -474,7 +474,7 @@ impl VisualRenderer {
         let hs_str = format!("노트 간격: x{:.2}", scroll.high_speed);
         self.font.draw_text(&mut self.canvas, info_x + 16, py, &hs_str, Color::from_hex(0xFFEFD0), 13.0);
 
-        // 12. BGA Frame (x=760, y=40, 480x480) (spec/14 section 10)
+        // 12. BGA Frame (x=760, y=40, 480x480)
         let bga_x: i32 = 760;
         let bga_y: i32 = 40;
         let bga_size: i32 = 480;
@@ -498,7 +498,7 @@ impl VisualRenderer {
         self.canvas.draw_rect_outline(bga_x, bga_y, bga_size, bga_size, Color::from_hex(0x4A4468));
         self.canvas.draw_rect_outline(bga_x + 2, bga_y + 2, bga_size - 4, bga_size - 4, Color::from_hex(0x1C1932));
 
-        // Miss BGA red pulse on miss (spec/06 section 2 & spec/09 section 6)
+        // Miss BGA red pulse on miss
         if judge_state.miss_bga_timer_ms > 0.0 {
             let miss_alpha = ((judge_state.miss_bga_timer_ms / 500.0) * 80.0) as u8;
             self.canvas.fill_rect_additive(
