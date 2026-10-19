@@ -57,7 +57,7 @@ fn generate_playing_screen_snapshot() {
         &judge,
         &held_lanes,
         "SUPERNOVA HYPERDRIVE",
-        "Clean-Room Engine",
+        "Engine",
         145.0,
     );
 
@@ -76,7 +76,7 @@ fn test_14key_chart_renders_only_1p_snapshot() {
     let mut visual = VisualRenderer::new();
     let bms_text = "\
 #TITLE 14KEY AS 1P TEST
-#ARTIST Clean-Room Engine
+#ARTIST Engine
 #BPM 150
 #TOTAL 300
 #00021:10
