@@ -1,4 +1,4 @@
-// BMS Player - High Performance Rust Clean-Room Edition
+// BMS Player - High Performance Rust Edition
 // 오토플레이 전용 뷰어: 차트를 불러와 자동 연주하며 하이스피드(노트 간격)만 조절한다.
 
 use bms_player::audio::AudioEngine;
@@ -221,7 +221,7 @@ fn sync_session_bga(visual: &mut VisualRenderer, sess: &PlaySession) {
 fn create_sample_demo_bms() -> String {
     "\
 #TITLE SUPERNOVA HYPERDRIVE (DEMO)
-#ARTIST Clean-Room Engine
+#ARTIST Engine
 #GENRE HI-SPEED ARCADE
 #BPM 145
 #RANK 2
@@ -304,7 +304,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
-        .with_title("BMS Player - Rust Clean-Room Edition")
+        .with_title("BMS Player - Rust Edition")
         .with_inner_size(LogicalSize::new(CANVAS_WIDTH as f64, CANVAS_HEIGHT as f64))
         .with_min_inner_size(LogicalSize::new(640.0, 360.0))
         .build(&event_loop)?;

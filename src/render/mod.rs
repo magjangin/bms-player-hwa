@@ -542,7 +542,7 @@ impl VisualRenderer {
             &mut self.canvas,
             center_x,
             140,
-            "BMS PLAYER - CLEAN-ROOM EDITION",
+            "BMS PLAYER - RUST EDITION",
             Color::from_hex(0xFFC24A),
             Color::from_hex(0x000000),
             20.0,
