@@ -1,3 +1,5 @@
+[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
 # BMS Player (Rust Edition)
 
 원본 코드나 디컴파일 결과물 없이 관찰 가능한 동작 및 수학적 명세만을 토대로 Rust로 구현한 아케이드 BMS 플레이어입니다.
