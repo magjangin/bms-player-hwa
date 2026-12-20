@@ -54,7 +54,12 @@ pub struct Timeline {
 
 pub fn create_timeline(bms: &ParsedBms) -> Timeline {
     let mut rows: Vec<TimelineRow> = Vec::new();
-    let mut current_bpm = bms.header.base_bpm.abs();
+    let base_bpm = if bms.header.base_bpm.is_finite() && bms.header.base_bpm != 0.0 {
+        bms.header.base_bpm
+    } else {
+        130.0
+    };
+    let mut current_bpm = base_bpm.abs();
     let mut t = 0.0;
     let mut p = 0.0; // Current tick position in measure
 
@@ -151,13 +156,13 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
                 // Apply BPM change if present
                 let mut new_bpm = None;
                 if let Some(val) = ev.bpm_change_hex {
-                    if val != 0.0 {
+                    if val.is_finite() && val != 0.0 {
                         new_bpm = Some(val);
                     }
                 }
                 if let Some(ref bpm_id) = ev.bpm_change_table {
                     if let Some(&val) = bms.header.bpm_table.get(bpm_id) {
-                        if val != 0.0 {
+                        if val.is_finite() && val != 0.0 {
                             new_bpm = Some(val);
                         }
                     }
@@ -199,10 +204,12 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
                 // Handle STOPs
                 if let Some(ref stop_id) = ev.stop_table {
                     if let Some(&stop_ticks) = bms.header.stop_table.get(stop_id) {
-                        // S = stop_ticks * 60000 / (current_bpm * 48)
-                        let stop_duration = stop_ticks * 60000.0 / (current_bpm * 48.0);
-                        rows[row_idx].stop_ms += stop_duration;
-                        t += stop_duration;
+                        if stop_ticks.is_finite() && stop_ticks > 0.0 {
+                            // S = stop_ticks * 60000 / (current_bpm * 48)
+                            let stop_duration = stop_ticks * 60000.0 / (current_bpm * 48.0);
+                            rows[row_idx].stop_ms += stop_duration;
+                            t += stop_duration;
+                        }
                     }
                 }
 
@@ -212,10 +219,10 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
     }
 
     // Calculate BPM statistics
-    let stats = calculate_bpm_stats(bms.header.base_bpm, &rows);
+    let stats = calculate_bpm_stats(base_bpm, &rows);
 
     // Calculate measure start info
-    let measure_starts = calculate_measure_starts(&rows, bms.header.base_bpm);
+    let measure_starts = calculate_measure_starts(&rows, base_bpm);
 
     let total_length_ms = rows
         .iter()
@@ -322,10 +329,36 @@ fn calculate_bpm_stats(base_bpm: f64, rows: &[TimelineRow]) -> BpmStats {
 }
 
 fn calculate_measure_starts(rows: &[TimelineRow], base_bpm: f64) -> Vec<MeasureStartInfo> {
+    // Collect LN end timestamps per lane (already sorted because rows are ordered by time_ms).
+    let mut ends_by_lane: HashMap<usize, Vec<f64>> = HashMap::new();
+    for row in rows {
+        for obj in &row.lane_objects {
+            if obj.kind == NoteKind::LongNoteEnd {
+                ends_by_lane.entry(obj.lane).or_default().push(obj.time_ms);
+            }
+        }
+    }
+
+    // Build (lane, start_time_ms, end_time_ms) intervals in encounter order.
+    let mut intervals: Vec<(usize, f64, f64)> = Vec::new();
+    for row in rows {
+        for obj in &row.lane_objects {
+            if obj.kind == NoteKind::LongNoteStart {
+                if let Some(ends) = ends_by_lane.get(&obj.lane) {
+                    let pos = ends.partition_point(|&et| et <= obj.time_ms);
+                    if let Some(&end_t) = ends.get(pos) {
+                        intervals.push((obj.lane, obj.time_ms, end_t));
+                    }
+                }
+            }
+        }
+    }
+
     let mut result = Vec::new();
     let mut curr_bpm = base_bpm;
-
     let mut current_measure = None;
+    let mut next_interval = 0;
+    let mut active: Vec<(usize, f64)> = Vec::new(); // (lane, end_time_ms)
 
     for row in rows {
         if let Some(b) = row.bpm_change {
@@ -334,40 +367,18 @@ fn calculate_measure_starts(rows: &[TimelineRow], base_bpm: f64) -> Vec<MeasureS
 
         if current_measure != Some(row.measure) {
             current_measure = Some(row.measure);
-
-            // Find holding LNs at this row's time
-            let mut holding = Vec::new();
             let t = row.time_ms;
 
-            // Search active LNs where LN Start < t and LN End > t
-            for other_row in rows {
-                for obj in &other_row.lane_objects {
-                    if obj.kind == NoteKind::LongNoteStart && obj.time_ms < t {
-                        // Check if corresponding End is > t
-                        let lane = obj.lane;
-                        let mut end_time = None;
-                        for r_end in rows {
-                            for end_obj in &r_end.lane_objects {
-                                if end_obj.lane == lane
-                                    && end_obj.kind == NoteKind::LongNoteEnd
-                                    && end_obj.time_ms > obj.time_ms
-                                {
-                                    end_time = Some(end_obj.time_ms);
-                                    break;
-                                }
-                            }
-                            if end_time.is_some() {
-                                break;
-                            }
-                        }
-                        if let Some(et) = end_time {
-                            if et > t {
-                                holding.push(lane);
-                            }
-                        }
-                    }
+            while next_interval < intervals.len() && intervals[next_interval].1 < t {
+                let (lane, _start_t, end_t) = intervals[next_interval];
+                if end_t > t {
+                    active.push((lane, end_t));
                 }
+                next_interval += 1;
             }
+            active.retain(|&(_, end_t)| end_t > t);
+
+            let holding = active.iter().map(|&(lane, _)| lane).collect();
 
             result.push(MeasureStartInfo {
                 measure: row.measure,

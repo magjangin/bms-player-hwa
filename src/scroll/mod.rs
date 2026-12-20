@@ -125,14 +125,12 @@ impl ScrollCalculator {
 
         // Calculate integral of BPM from R to T, taking into account BPM changes and STOPs
         // When T >= R:
-        // Find current BPM at R
+        // Find current BPM at r and first row after r using binary search
+        let start_idx = rows.partition_point(|row| row.time_ms <= r);
         let mut curr_bpm = base_bpm.abs();
-        for row in rows {
-            if row.time_ms <= r {
-                if let Some(b) = row.bpm_change {
-                    curr_bpm = b.abs();
-                }
-            } else {
+        for row in rows[..start_idx].iter().rev() {
+            if let Some(b) = row.bpm_change {
+                curr_bpm = b.abs();
                 break;
             }
         }
@@ -143,10 +141,7 @@ impl ScrollCalculator {
             let mut last_t = r;
             let mut bpm_during = curr_bpm;
 
-            for row in rows {
-                if row.time_ms <= r {
-                    continue;
-                }
+            for row in &rows[start_idx..] {
                 if row.time_ms > target_time_ms {
                     break;
                 }

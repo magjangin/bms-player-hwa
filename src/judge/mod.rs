@@ -312,13 +312,14 @@ impl PlayEngine {
 
     /// Handles key down event
     pub fn on_key_down(&mut self, lane: usize, now_ms: f64) -> Option<String> {
-        if self.autoplay {
+        if self.autoplay || lane >= 20 {
             return None;
         }
 
         // Update keysound
+        let target_idx_opt = self.find_target_note(lane, now_ms);
         let mut sound_to_play = None;
-        if let Some(target_idx) = self.find_target_note(lane, now_ms) {
+        if let Some(target_idx) = target_idx_opt {
             let wav = self.notes[target_idx].wav_id.clone();
             if !wav.is_empty() {
                 self.lane_states[lane].last_keysound = Some(wav.clone());
@@ -331,7 +332,7 @@ impl PlayEngine {
         let is_scratch = lane == 0 || lane == 10;
         let mult = self.judge.windows.get_mult(is_scratch, false);
 
-        if let Some(target_idx) = self.find_target_note(lane, now_ms) {
+        if let Some(target_idx) = target_idx_opt {
             let note_time = self.notes[target_idx].time_ms;
             let d = note_time - now_ms - self.judge_offset_ms;
             let note_kind = self.notes[target_idx].kind;
@@ -385,8 +386,6 @@ impl PlayEngine {
                     // Early press between 200 and 500 ms -> Empty Poor
                     self.judge.apply_judge(JudgeGrade::EmptyPoor, d, false);
                 }
-            } else if d > 200.0 && d <= 500.0 {
-                self.judge.apply_judge(JudgeGrade::EmptyPoor, d, false);
             }
         } else {
             // No note in range
@@ -398,7 +397,7 @@ impl PlayEngine {
 
     /// Handles key up event
     pub fn on_key_up(&mut self, lane: usize, now_ms: f64) {
-        if self.autoplay {
+        if self.autoplay || lane >= 20 {
             return;
         }
 
@@ -486,7 +485,9 @@ impl PlayEngine {
 
                     if kind == NoteKind::LongNoteStart {
                         // LN start missed
-                        self.lane_states[lane].holding_ln = None;
+                        if lane < 20 {
+                            self.lane_states[lane].holding_ln = None;
+                        }
                         if let Some(end_id) = self.notes[idx].paired_end_id {
                             if end_id < self.notes.len() {
                                 self.notes[end_id].judged = true;

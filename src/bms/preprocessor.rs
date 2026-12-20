@@ -5,15 +5,17 @@ use rand::Rng;
 pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
     let mut output = Vec::new();
 
-    // Stack frame for conditional compilation
-    struct BranchState {
-        random_val: Option<i64>, // Current active random value for this scope
-        outer_active: bool,     // Whether parent branches were active
-        any_matched: bool,      // Whether any IF/ELSEIF matched so far in this level
-        is_active: bool,        // Whether current block is being emitted
+    // Stack frame for nested #IF / #ELSEIF / #ELSE / #ENDIF blocks
+    struct IfState {
+        saved_random_len: usize, // random_stack length before this #IF block started
+        outer_active: bool,      // Whether enclosing scope was active
+        random_val: Option<i64>, // Active random value evaluated by this #IF chain
+        any_matched: bool,       // Whether any IF/ELSEIF matched so far in this chain
+        is_active: bool,         // Whether current branch is being emitted
     }
 
-    let mut stack: Vec<BranchState> = Vec::new();
+    let mut random_stack: Vec<Option<i64>> = Vec::new();
+    let mut if_stack: Vec<IfState> = Vec::new();
 
     for line in text.lines() {
         let trimmed = line.trim_start();
@@ -25,53 +27,44 @@ pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
 
             match cmd {
                 "#RANDOM" => {
-                    let outer_active = stack.last().map(|s| s.is_active).unwrap_or(true);
+                    let outer_active = if_stack.last().map(|s| s.is_active).unwrap_or(true);
                     let val = if outer_active {
-                        if let Some(arg) = parts.next() {
-                            if let Ok(n) = arg.parse::<i64>() {
-                                if n >= 1 {
-                                    Some(rng.gen_range(1..=n))
-                                } else {
-                                    None
-                                }
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
+                        parts
+                            .next()
+                            .and_then(|arg| arg.parse::<i64>().ok())
+                            .filter(|&n| n >= 1)
+                            .map(|n| rng.gen_range(1..=n))
                     } else {
                         None
                     };
-
-                    // Push a new context that holds the random value, initially active if outer_active
-                    stack.push(BranchState {
-                        random_val: val,
-                        outer_active,
-                        any_matched: false,
-                        is_active: outer_active,
-                    });
+                    random_stack.push(val);
                     continue;
                 }
                 "#IF" => {
                     let target: Option<i64> = parts.next().and_then(|s| s.parse::<i64>().ok());
-                    let (outer_active, curr_rand) = if let Some(top) = stack.last() {
-                        (top.outer_active, top.random_val)
-                    } else {
-                        (true, None)
-                    };
+                    let outer_active = if_stack.last().map(|s| s.is_active).unwrap_or(true);
+                    let curr_rand = random_stack.last().copied().flatten();
+                    let matched =
+                        outer_active && target.is_some() && curr_rand.is_some() && curr_rand == target;
 
-                    let matched = outer_active && curr_rand.is_some() && curr_rand == target;
-                    if let Some(top) = stack.last_mut() {
-                        top.any_matched = matched;
-                        top.is_active = matched;
-                    }
+                    if_stack.push(IfState {
+                        saved_random_len: random_stack.len(),
+                        outer_active,
+                        random_val: curr_rand,
+                        any_matched: matched,
+                        is_active: matched,
+                    });
                     continue;
                 }
                 "#ELSEIF" => {
                     let target: Option<i64> = parts.next().and_then(|s| s.parse::<i64>().ok());
-                    if let Some(top) = stack.last_mut() {
-                        if top.outer_active && !top.any_matched && top.random_val == target {
+                    if let Some(top) = if_stack.last_mut() {
+                        random_stack.truncate(top.saved_random_len);
+                        if top.outer_active
+                            && !top.any_matched
+                            && target.is_some()
+                            && top.random_val == target
+                        {
                             top.any_matched = true;
                             top.is_active = true;
                         } else {
@@ -81,7 +74,8 @@ pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
                     continue;
                 }
                 "#ELSE" => {
-                    if let Some(top) = stack.last_mut() {
+                    if let Some(top) = if_stack.last_mut() {
+                        random_stack.truncate(top.saved_random_len);
                         if top.outer_active && !top.any_matched {
                             top.any_matched = true;
                             top.is_active = true;
@@ -92,20 +86,15 @@ pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
                     continue;
                 }
                 "#ENDIF" => {
-                    if let Some(mut top) = stack.pop() {
-                        // After ENDIF, restore outer active state if we are still within RANDOM scope
-                        if top.random_val.is_some() {
-                            top.is_active = top.outer_active;
-                            top.any_matched = false;
-                            stack.push(top);
-                        }
+                    if let Some(top) = if_stack.pop() {
+                        random_stack.truncate(top.saved_random_len);
                     }
                     continue;
                 }
                 "#ENDRANDOM" => {
-                    // Ignored or pop random scope
-                    if !stack.is_empty() {
-                        stack.pop();
+                    let min_len = if_stack.last().map(|s| s.saved_random_len).unwrap_or(0);
+                    if random_stack.len() > min_len {
+                        random_stack.pop();
                     }
                     continue;
                 }
@@ -113,7 +102,7 @@ pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
             }
         }
 
-        let is_active = stack.last().map(|s| s.is_active).unwrap_or(true);
+        let is_active = if_stack.last().map(|s| s.is_active).unwrap_or(true);
         if is_active {
             output.push(line);
         }

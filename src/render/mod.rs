@@ -12,8 +12,108 @@ use crate::render::bga::BgaPlayer;
 use crate::render::canvas::{Canvas, Color, CANVAS_HEIGHT, CANVAS_WIDTH};
 use crate::render::font::FontRenderer;
 use crate::render::procedural::ProceduralTextures;
-use crate::scroll::ScrollCalculator;
-use crate::timing::Timeline;
+use crate::scroll::{ScrollCalculator, SpeedLockMode};
+use crate::timing::{Timeline, TimelineRow};
+
+/// Per-frame cumulative scroll lookup matching `ScrollCalculator::compute_distance`
+/// in O(rows + queries * log(rows)) instead of O(queries * rows).
+struct ScrollFrameCache {
+    is_regular_speed: bool,
+    r: f64,
+    n: f64,
+    h: f64,
+    hf: f64,
+    curr_bpm: f64,
+    prefix: Vec<(f64, f64, f64)>, // (row_time_ms, dist_after_row, bpm_after)
+}
+
+impl ScrollFrameCache {
+    fn new(
+        scroll: &ScrollCalculator,
+        now_ms: f64,
+        rows: &[TimelineRow],
+        base_bpm: f64,
+        stats: &crate::timing::BpmStats,
+        first_neg_time: Option<f64>,
+    ) -> Self {
+        let h = scroll.high_speed.max(0.25);
+        let n = scroll.note_timing_offset_ms;
+        let r = match first_neg_time {
+            Some(neg_t) if now_ms >= neg_t => neg_t - (now_ms - neg_t),
+            _ => now_ms,
+        };
+
+        if scroll.lock_mode == SpeedLockMode::RegularSpeed {
+            return Self {
+                is_regular_speed: true,
+                r,
+                n,
+                h,
+                hf: 150.0 * h / 1000.0,
+                curr_bpm: 150.0,
+                prefix: Vec::new(),
+            };
+        }
+
+        let f = scroll.lock_mode.factor(stats);
+        let hf = h * f / 1000.0;
+        let start_idx = rows.partition_point(|row| row.time_ms <= r);
+        let mut curr_bpm = base_bpm.abs();
+        for row in rows[..start_idx].iter().rev() {
+            if let Some(b) = row.bpm_change {
+                curr_bpm = b.abs();
+                break;
+            }
+        }
+
+        let tail = &rows[start_idx..];
+        let mut prefix = Vec::with_capacity(tail.len());
+        let mut total_distance = 0.0;
+        let mut last_t = r;
+        let mut bpm_during = curr_bpm;
+
+        for row in tail {
+            let dt = row.time_ms - last_t;
+            total_distance += bpm_during * hf * dt;
+            if row.stop_ms > 0.0 {
+                total_distance -= bpm_during * hf * row.stop_ms;
+            }
+            if let Some(b) = row.bpm_change {
+                bpm_during = b.abs();
+            }
+            last_t = row.time_ms;
+            prefix.push((row.time_ms, total_distance, bpm_during));
+        }
+
+        Self {
+            is_regular_speed: false,
+            r,
+            n,
+            h,
+            hf,
+            curr_bpm,
+            prefix,
+        }
+    }
+
+    fn distance(&self, target_time_ms: f64) -> i32 {
+        if self.is_regular_speed {
+            return (150.0 * self.h * (target_time_ms - self.r - self.n) / 1000.0).ceil() as i32;
+        }
+        if target_time_ms >= self.r {
+            let k = self.prefix.partition_point(|p| p.0 <= target_time_ms);
+            let total_distance = if k == 0 {
+                self.curr_bpm * self.hf * (target_time_ms - self.r)
+            } else {
+                let (row_t, row_dist, bpm_after) = self.prefix[k - 1];
+                row_dist + bpm_after * self.hf * (target_time_ms - row_t)
+            };
+            total_distance.ceil() as i32
+        } else {
+            (self.curr_bpm * self.hf * (target_time_ms - self.r - self.n)).ceil() as i32
+        }
+    }
+}
 
 pub struct VisualRenderer {
     pub canvas: Canvas,
@@ -156,17 +256,20 @@ impl VisualRenderer {
             cur_x += lw;
         }
 
+        // Build per-frame cumulative scroll lookup once
+        let scroll_cache = ScrollFrameCache::new(
+            scroll,
+            now_ms,
+            &timeline.rows,
+            timeline.stats.main_bpm_time,
+            &timeline.stats,
+            timeline.first_negative_bpm_time,
+        );
+
         // 3. Draw measure lines
         for row in &timeline.rows {
             if row.is_measure_line {
-                let dist = scroll.compute_distance(
-                    row.time_ms,
-                    now_ms,
-                    &timeline.rows,
-                    timeline.stats.main_bpm_time,
-                    &timeline.stats,
-                    timeline.first_negative_bpm_time,
-                );
+                let dist = scroll_cache.distance(row.time_ms);
                 let my = judge_y - dist;
                 if my >= play_y && my <= judge_y {
                     self.canvas.fill_rect(
@@ -183,26 +286,16 @@ impl VisualRenderer {
         // 4. Draw notes (regular, LNs)
         // Group LNs to draw body before caps
         for note in notes {
+            let lane = note.lane;
+            if lane >= 20 {
+                continue;
+            }
             if note.kind == NoteKind::LongNoteStart {
                 if let Some(end_id) = note.paired_end_id {
                     if end_id < notes.len() {
                         let end_note = &notes[end_id];
-                        let d_start = scroll.compute_distance(
-                            note.time_ms,
-                            now_ms,
-                            &timeline.rows,
-                            timeline.stats.main_bpm_time,
-                            &timeline.stats,
-                            timeline.first_negative_bpm_time,
-                        );
-                        let d_end = scroll.compute_distance(
-                            end_note.time_ms,
-                            now_ms,
-                            &timeline.rows,
-                            timeline.stats.main_bpm_time,
-                            &timeline.stats,
-                            timeline.first_negative_bpm_time,
-                        );
+                        let d_start = scroll_cache.distance(note.time_ms);
+                        let d_end = scroll_cache.distance(end_note.time_ms);
 
                         let y_start = judge_y - d_start;
                         let y_end = judge_y - d_end;
@@ -210,7 +303,6 @@ impl VisualRenderer {
                         let clamped_y_start = y_start.min(judge_y).max(play_y);
                         let clamped_y_end = y_end.max(play_y).min(judge_y);
 
-                        let lane = note.lane;
                         let lx = lane_x_positions[lane];
                         let lw = if lane == 0 || lane == 10 { scratch_w } else { key_w };
                         let l_color = ProceduralTextures::get_lane_color(style, lane);
@@ -231,17 +323,9 @@ impl VisualRenderer {
 
             // Draw note heads (if not judged)
             if !note.judged && note.kind != NoteKind::Invisible {
-                let dist = scroll.compute_distance(
-                    note.time_ms,
-                    now_ms,
-                    &timeline.rows,
-                    timeline.stats.main_bpm_time,
-                    &timeline.stats,
-                    timeline.first_negative_bpm_time,
-                );
+                let dist = scroll_cache.distance(note.time_ms);
                 let ny = judge_y - dist;
                 if ny >= play_y - 14 && ny <= judge_y + 14 {
-                    let lane = note.lane;
                     let lx = lane_x_positions[lane];
                     let lw = if lane == 0 || lane == 10 { scratch_w } else { key_w };
                     let l_color = ProceduralTextures::get_lane_color(style, lane);

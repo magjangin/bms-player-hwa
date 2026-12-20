@@ -149,6 +149,13 @@ impl Canvas {
     }
 
     pub fn blit_rgba(&mut self, dest_x: i32, dest_y: i32, src_w: usize, src_h: usize, src_data: &[u8]) {
+        let required = match src_w.checked_mul(src_h).and_then(|p| p.checked_mul(4)) {
+            Some(n) => n,
+            None => return,
+        };
+        if src_data.len() < required {
+            return;
+        }
         let x0 = dest_x.max(0);
         let y0 = dest_y.max(0);
         let x1 = (dest_x + src_w as i32).min(self.width as i32);

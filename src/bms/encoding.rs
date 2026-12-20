@@ -9,61 +9,59 @@ pub fn decode_bms_bytes(bytes: &[u8]) -> Result<String, &'static str> {
     if bytes.len() >= 4 {
         if bytes.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
             // UTF-32 LE
-            let u32_slice: &[u32] = unsafe {
-                std::slice::from_raw_parts(
-                    bytes[4..].as_ptr() as *const u32,
-                    (bytes.len() - 4) / 4,
-                )
-            };
-            return Ok(u32_slice
+            return Ok(bytes[4..]
+                .as_chunks::<4>()
+                .0
                 .iter()
-                .filter_map(|&c| char::from_u32(u32::from_le(c)))
+                .filter_map(|&c| char::from_u32(u32::from_le_bytes(c)))
                 .collect());
         } else if bytes.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
             // UTF-32 BE
-            let u32_slice: &[u32] = unsafe {
-                std::slice::from_raw_parts(
-                    bytes[4..].as_ptr() as *const u32,
-                    (bytes.len() - 4) / 4,
-                )
-            };
-            return Ok(u32_slice
+            return Ok(bytes[4..]
+                .as_chunks::<4>()
+                .0
                 .iter()
-                .filter_map(|&c| char::from_u32(u32::from_be(c)))
+                .filter_map(|&c| char::from_u32(u32::from_be_bytes(c)))
                 .collect());
         }
     }
 
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        // UTF-8 BOM
-        return String::from_utf8(bytes[3..].to_vec()).map_err(|_| "Invalid UTF-8 after BOM");
+        // UTF-8 BOM (fall back to lossy decoding if a stray invalid byte exists)
+        return match String::from_utf8(bytes[3..].to_vec()) {
+            Ok(s) => Ok(s),
+            Err(e) => {
+                eprintln!("[BMS] Warning: invalid UTF-8 byte after BOM, using lossy decode: {}", e.utf8_error());
+                Ok(String::from_utf8_lossy(e.as_bytes()).into_owned())
+            }
+        };
     }
 
     if bytes.starts_with(&[0xFF, 0xFE]) {
         // UTF-16 LE
-        let u16_slice: &[u16] = unsafe {
-            std::slice::from_raw_parts(
-                bytes[2..].as_ptr() as *const u16,
-                (bytes.len() - 2) / 2,
-            )
-        };
-        let decoded = char::decode_utf16(u16_slice.iter().map(|&x| u16::from_le(x)))
-            .map(|r| r.unwrap_or('\u{FFFD}'))
-            .collect();
+        let decoded = char::decode_utf16(
+            bytes[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u16::from_le_bytes(c)),
+        )
+        .map(|r| r.unwrap_or('\u{FFFD}'))
+        .collect();
         return Ok(decoded);
     }
 
     if bytes.starts_with(&[0xFE, 0xFF]) {
         // UTF-16 BE
-        let u16_slice: &[u16] = unsafe {
-            std::slice::from_raw_parts(
-                bytes[2..].as_ptr() as *const u16,
-                (bytes.len() - 2) / 2,
-            )
-        };
-        let decoded = char::decode_utf16(u16_slice.iter().map(|&x| u16::from_be(x)))
-            .map(|r| r.unwrap_or('\u{FFFD}'))
-            .collect();
+        let decoded = char::decode_utf16(
+            bytes[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u16::from_be_bytes(c)),
+        )
+        .map(|r| r.unwrap_or('\u{FFFD}'))
+        .collect();
         return Ok(decoded);
     }
 

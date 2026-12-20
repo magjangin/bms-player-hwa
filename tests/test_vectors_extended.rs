@@ -262,3 +262,140 @@ fn test_1p_only_enforcement() {
         .any(|o| o.lane >= 10);
     assert!(!any_2p_note);
 }
+
+#[test]
+fn test_utf16_and_utf32_bom_decode_unaligned() {
+    use bms_player::bms::encoding::decode_bms_bytes;
+
+    let sample = "#TITLE OK\n";
+
+    let mut utf16_le = vec![0xAA, 0xFF, 0xFE];
+    for u in sample.encode_utf16() {
+        utf16_le.extend_from_slice(&u.to_le_bytes());
+    }
+    assert_eq!(decode_bms_bytes(&utf16_le[1..]).unwrap(), sample);
+
+    let mut utf16_be = vec![0xAA, 0xFE, 0xFF];
+    for u in sample.encode_utf16() {
+        utf16_be.extend_from_slice(&u.to_be_bytes());
+    }
+    utf16_be.push(0x00); // truncated trailing byte must be ignored safely
+    assert_eq!(decode_bms_bytes(&utf16_be[1..]).unwrap(), sample);
+
+    let mut utf32_le = vec![0xAA, 0xFF, 0xFE, 0x00, 0x00];
+    for c in sample.chars() {
+        utf32_le.extend_from_slice(&(c as u32).to_le_bytes());
+    }
+    assert_eq!(decode_bms_bytes(&utf32_le[1..]).unwrap(), sample);
+
+    let mut utf32_be = vec![0xAA, 0x00, 0x00, 0xFE, 0xFF];
+    for c in sample.chars() {
+        utf32_be.extend_from_slice(&(c as u32).to_be_bytes());
+    }
+    utf32_be.push(0x00); // truncated trailing byte must be ignored safely
+    assert_eq!(decode_bms_bytes(&utf32_be[1..]).unwrap(), sample);
+
+    // UTF-8 BOM with invalid trailing byte falls back to lossy string
+    let bad_utf8_bom = [0xEF, 0xBB, 0xBF, b'#', b'A', 0xFF, b'B'];
+    let decoded = decode_bms_bytes(&bad_utf8_bom).unwrap();
+    assert!(decoded.starts_with("#A"));
+    assert!(decoded.ends_with('B'));
+}
+
+#[test]
+fn test_nested_random_and_invalid_elseif() {
+    use bms_player::bms::preprocessor::preprocess_bms;
+    use rand::rngs::mock::StepRng;
+
+    let script = "\
+#RANDOM 1
+#IF 1
+#RANDOM 1
+#IF 1
+INNER_OK
+#ENDIF
+#IF 2
+INNER_SKIP
+#ENDIF
+OUTER_STILL_1
+#ENDIF
+#IF 2
+OUTER_SKIP
+#ENDIF
+#RANDOM 0
+#IF 1
+BAD_IF
+#ELSEIF abc
+BAD_ELSEIF
+#ENDIF
+";
+    let mut rng = StepRng::new(1, 0);
+    let out = preprocess_bms(script, &mut rng);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines, vec!["INNER_OK", "OUTER_STILL_1"]);
+}
+
+#[test]
+fn test_malformed_numeric_headers_guarded() {
+    let bms_text = "\
+#BPM 0
+#BPM NaN
+#TOTAL NaN
+#BPM01 0
+#BPM02 inf
+#STOP01 -10
+#00002:-1.0
+#00002:NaN
+#00008:0102
+#00009:01
+#00011:0101
+";
+    let parsed = parse_bms(bms_text, "bms", true).unwrap();
+    assert!(parsed.header.base_bpm.is_finite() && parsed.header.base_bpm != 0.0);
+    assert!(parsed.header.total.is_finite() && parsed.header.total >= 0.0);
+    assert_eq!(parsed.measure_lengths.get(&0), Some(&1.0));
+    assert!(!parsed.measure_lengths.contains_key(&1));
+    assert!(parsed.header.bpm_table.is_empty());
+    assert!(parsed.header.stop_table.is_empty());
+
+    let timeline = create_timeline(&parsed);
+    assert!(timeline.total_length_ms.is_finite());
+    for row in &timeline.rows {
+        assert!(row.time_ms.is_finite());
+    }
+}
+
+#[test]
+fn test_odd_even_small_lane_counts_terminate() {
+    use bms_player::options::{generate_lane_permutation, LaneOption};
+    use rand::rngs::mock::StepRng;
+
+    let mut rng = StepRng::new(1, 1);
+    for n in 0..=5 {
+        let perm = generate_lane_permutation(n, LaneOption::OddEven, &mut rng);
+        assert_eq!(perm.len(), n);
+    }
+}
+
+#[test]
+fn test_scroll_distance_across_bpm_and_stop() {
+    let bms_text = "\
+#BPM 120
+#BPM01 240
+#STOP01 96
+#00008:0001
+#00009:0001
+#00011:01010101
+";
+    let parsed = parse_bms(bms_text, "bms", true).unwrap();
+    let timeline = create_timeline(&parsed);
+    let calc = ScrollCalculator::default();
+    // Before measure 1 (2000ms) up to 3750ms (includes BPM change 120->240 and 500ms STOP)
+    let d_before = calc.compute_distance(3750.0, 2000.0, &timeline.rows, 120.0, &timeline.stats, None);
+    let d_past = calc.compute_distance(1500.0, 2500.0, &timeline.rows, 120.0, &timeline.stats, None);
+    // Current scroll model applies row.stop_ms with pre-change bpm_during (120):
+    // 2000..3000 (+120) - stop(60) + 3000..3750 at 240bpm (+180) = 240
+    assert_eq!(d_before, 240);
+    // Past target at 1500 while now=2500 (still 120bpm) => -120
+    assert_eq!(d_past, -120);
+}

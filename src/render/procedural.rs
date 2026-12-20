@@ -130,15 +130,28 @@ impl ProceduralTextures {
         let alpha = if is_holding { 220 } else { 190 };
         let hold_boost = if is_holding { 1.25 } else { 1.0 };
 
+        // Precompute horizontal sine profile once instead of per vertical pixel
+        let denom = (body_w - 1).max(1) as f32;
+        let mut stack_prof = [0.0f32; 128];
+        let heap_prof: Vec<f32>;
+        let profs: &[f32] = if body_w as usize <= stack_prof.len() {
+            for px in 0..body_w as usize {
+                let x_norm = px as f32 / denom;
+                stack_prof[px] = 0.55 + 0.35 * (std::f32::consts::PI * x_norm).sin();
+            }
+            &stack_prof[..body_w as usize]
+        } else {
+            heap_prof = (0..body_w)
+                .map(|px| 0.55 + 0.35 * (std::f32::consts::PI * (px as f32 / denom)).sin())
+                .collect();
+            &heap_prof
+        };
+
         for py in y0..y1 {
             // Flowing horizontal stripes every 8px (alpha 10%)
             let is_stripe = (py % 8) < 2;
 
-            for px in 0..body_w {
-                let x_norm = px as f32 / (body_w - 1).max(1) as f32;
-                // Horizontal profile: 0.55 + 0.35 * sin(pi * x)
-                let prof = 0.55 + 0.35 * (std::f32::consts::PI * x_norm).sin();
-
+            for (px, &prof) in profs.iter().enumerate() {
                 let mut r = (base_color.r as f32 * prof * hold_boost).min(255.0);
                 let mut g = (base_color.g as f32 * prof * hold_boost).min(255.0);
                 let mut b = (base_color.b as f32 * prof * hold_boost).min(255.0);
@@ -156,7 +169,7 @@ impl ProceduralTextures {
                 }
 
                 canvas.blend_pixel_alpha(
-                    offset_x + px,
+                    offset_x + px as i32,
                     py,
                     Color::rgba(r as u8, g as u8, b as u8, alpha),
                 );
@@ -349,7 +362,7 @@ impl ProceduralTextures {
         // 4. Flying Sparks / Shards (12 directions)
         const SPARK_ANGLES: [f32; 12] = [
             0.0, 0.523, 1.047, 1.570, 2.094, 2.617,
-            3.141, 3.665, 4.188, 4.712, 5.235, 5.759,
+            std::f32::consts::PI, 3.665, 4.188, 4.712, 5.235, 5.759,
         ];
         let spark_dist = 22.0 + 64.0 * progress.powf(0.8);
         let spark_alpha = (210.0 * fade.powf(1.2)) as u8;

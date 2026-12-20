@@ -10,7 +10,7 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 > **Deviations from the specification (intentional changes)**
 > - **1P only**: Unlike the original specification (single/double support, 10-key and 14-key lane layouts), double play is not supported.
->   - The parser normalizes 10-key/14-key charts to 5-key/7-key (`src/bms/parser.rs` `parse_bms`).
+>   - The parser normalizes 10-key/14-key charts to 5-key/7-key (`src/bms/parser/mod.rs` `parse_bms`).
 >   - `PlayStyle::is_double()` always returns `false` (`src/bms/style.rs`).
 >   - 2P channels (`2x`/`4x`/`6x`) are not mapped to lanes and are played as BGM.
 >   - To bring back double play, you only need to revert two places: `is_double()` and the parser normalization.
@@ -66,14 +66,15 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 ## 🧪 Tests
 
-`cargo test` runs a total of **31** tests, and all of them pass.
+`cargo test` runs a total of **36** tests, and all of them pass.
 
 | File | Count | Contents |
 |---|---|---|
-| `tests/test_vectors.rs` | 27 | Specification test vectors T1–T24 (25 tests; T24 has 2) + 1 BGM/BGA correction test + 1 test pinning 1P-only behavior |
+| `tests/test_vectors.rs` | 18 | Specification test vectors T1–T7, T9–T13, T17, T19–T23 |
+| `tests/test_vectors_extended.rs` | 14 | Extended vectors T8, T14–T16, T18, T24 (2) + BGM/BGA correction + 1P-only enforcement + 5 regression tests (encoding/preprocessor/headers/lane option/scroll) |
 | `tests/render_snapshot_test.rs` | 4 | Generates standby/play screen snapshot PNGs (`target/`), checks that a 14-key chart renders only the 1P lanes, and BGA playback state |
 
-### Specification test vectors (`tests/test_vectors.rs`)
+### Specification test vectors (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
 - **T1**: Verifies basic timing (2000, 3000 ms) and insertion of an empty leading measure when measure 0 has notes.
 - **T2**: Verifies a BPM change (120 -> 240) and statistics (min 120, max 240).
 - **T3**: Verifies note timings (2000, 2500, 3000, 4500 ms) after processing a STOP (96 ticks = 1000 ms).
@@ -136,7 +137,7 @@ The features below have been removed from the app's key input, options and scree
 
 ### Build and test
 ```powershell
-cargo test            # Run 31 tests (all pass)
+cargo test            # Run 36 tests (all pass)
 cargo build --release # Produce an optimized release binary
 ```
 

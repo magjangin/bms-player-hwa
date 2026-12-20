@@ -7,11 +7,19 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+struct ArcBytes(Arc<[u8]>);
+
+impl AsRef<[u8]> for ArcBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 pub struct AudioEngine {
     _stream: Option<OutputStream>,
     stream_handle: Option<OutputStreamHandle>,
-    // Cached raw audio file bytes: wav_id -> Arc<Vec<u8>>
-    sample_data: HashMap<String, Arc<Vec<u8>>>,
+    // Cached raw audio file bytes: wav_id -> Arc<[u8]> (shared zero-copy across hits)
+    sample_data: HashMap<String, Arc<[u8]>>,
     // Active sinks for looping or stop management
     active_sinks: Vec<Sink>,
     bgm_sinks: Vec<Sink>,
@@ -44,18 +52,62 @@ impl AudioEngine {
         }
     }
 
-    /// Load and cache sound samples
+    /// Load and cache sound samples (indexes subdirectories once on first miss)
     pub fn load_samples(&mut self, base_dir: &Path, wav_table: &HashMap<String, String>) {
         let exts = [".wav", ".ogg", ".flac", ".mp3"];
+        let mut dir_index: Option<HashMap<String, PathBuf>> = None;
 
         for (id, filename) in wav_table {
-            if let Some(path) = Self::find_sound_file(base_dir, filename, &exts) {
+            let direct_path = base_dir.join(filename);
+            let found = if direct_path.is_file() {
+                Some(direct_path)
+            } else if let Some(stem) = Path::new(filename).file_stem().and_then(|s| s.to_str()) {
+                let alt = exts
+                    .iter()
+                    .map(|ext| base_dir.join(format!("{}{}", stem, ext)))
+                    .find(|p| p.is_file());
+                alt.or_else(|| {
+                    let index = dir_index.get_or_insert_with(|| {
+                        let mut map = HashMap::new();
+                        Self::build_audio_index(base_dir, &exts, &mut map);
+                        map
+                    });
+                    index.get(&stem.to_ascii_lowercase()).cloned()
+                })
+            } else {
+                None
+            };
+
+            if let Some(path) = found {
                 if let Ok(mut f) = File::open(&path) {
                     let mut buf = Vec::new();
                     if f.read_to_end(&mut buf).is_ok() {
-                        self.sample_data.insert(id.clone(), Arc::new(buf));
+                        self.sample_data.insert(id.clone(), Arc::from(buf));
                     }
                 }
+            }
+        }
+    }
+
+    fn build_audio_index(dir: &Path, exts: &[&str], map: &mut HashMap<String, PathBuf>) {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(_) => return,
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let (Some(f_stem), Some(f_ext)) = (
+                    path.file_stem().and_then(|s| s.to_str()),
+                    path.extension().and_then(|s| s.to_str()),
+                ) {
+                    let with_dot = format!(".{}", f_ext.to_ascii_lowercase());
+                    if exts.contains(&with_dot.as_str()) {
+                        map.entry(f_stem.to_ascii_lowercase()).or_insert(path);
+                    }
+                }
+            } else if path.is_dir() {
+                Self::build_audio_index(&path, exts, map);
             }
         }
     }
@@ -120,7 +172,7 @@ impl AudioEngine {
         };
 
         if let Some(data) = self.sample_data.get(wav_id) {
-            let cursor = Cursor::new((**data).clone());
+            let cursor = Cursor::new(ArcBytes(Arc::clone(data)));
             if let Ok(source) = Decoder::new(cursor) {
                 if let Ok(sink) = Sink::try_new(handle) {
                     sink.set_volume(vol);
@@ -144,7 +196,7 @@ impl AudioEngine {
         };
 
         if let Some(data) = self.sample_data.get(wav_id) {
-            let cursor = Cursor::new((**data).clone());
+            let cursor = Cursor::new(ArcBytes(Arc::clone(data)));
             if let Ok(source) = Decoder::new(cursor) {
                 if let Ok(sink) = Sink::try_new(handle) {
                     sink.set_volume(volume);

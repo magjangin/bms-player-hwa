@@ -10,7 +10,7 @@
 
 > **偏离规范之处（有意的变更）**
 > - **仅限 1P**：与原始规范（支持单人/双人，10 键·14 键轨道布局）不同，不支持双打（Double Play）。
->   - 解析器会把 10 键/14 键谱面规范化为 5 键/7 键（`src/bms/parser.rs` `parse_bms`）。
+>   - 解析器会把 10 键/14 键谱面规范化为 5 键/7 键（`src/bms/parser/mod.rs` `parse_bms`）。
 >   - `PlayStyle::is_double()` 始终为 `false`（`src/bms/style.rs`）。
 >   - 2P 通道（`2x`/`4x`/`6x`）不会映射到轨道，而是作为 BGM 播放。
 >   - 如需恢复双打，只需还原 `is_double()` 和解析器规范化这两处。
@@ -66,14 +66,15 @@
 
 ## 🧪 测试
 
-`cargo test` 共运行 **31 个**测试，全部通过。
+`cargo test` 共运行 **36 个**测试，全部通过。
 
 | 文件 | 数量 | 内容 |
 |---|---|---|
-| `tests/test_vectors.rs` | 27 | 规范验证向量 T1～T24（25 个测试，T24 有 2 个）+ BGM/BGA 修正 1 个 + 1P 专用固定 1 个 |
+| `tests/test_vectors.rs` | 18 | 规范验证向量 T1～T7、T9～T13、T17、T19～T23 |
+| `tests/test_vectors_extended.rs` | 14 | 扩展验证向量 T8、T14～T16、T18、T24（2 个）+ BGM/BGA 修正 + 1P 专用固定 + 编码/预处理/头部/轨道选项/滚动回归测试 5 个 |
 | `tests/render_snapshot_test.rs` | 4 | 生成待机/游玩画面快照 PNG（`target/`）、14 键谱面是否只渲染 1P 轨道、BGA 播放状态 |
 
-### 规范验证向量（`tests/test_vectors.rs`）
+### 规范验证向量（`tests/test_vectors.rs`、`tests/test_vectors_extended.rs`）
 - **T1**：验证基本时刻（2000、3000 ms），以及第 0 小节有音符时插入空白前导小节。
 - **T2**：验证 BPM 变化（120 -> 240）及统计（最小 120，最大 240）。
 - **T3**：验证处理 STOP（96 tick = 1000 ms）后的音符时刻（2000、2500、3000、4500 ms）。
@@ -136,7 +137,7 @@
 
 ### 构建与测试
 ```powershell
-cargo test            # 运行 31 个测试（全部通过）
+cargo test            # 运行 36 个测试（全部通过）
 cargo build --release # 生成优化后的发布版二进制文件
 ```
 

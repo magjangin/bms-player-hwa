@@ -132,15 +132,7 @@ impl PlaySession {
 
         // Check BGA video duration (wait until video finishes)
         if let Some(ref p) = bga_file {
-            let is_video = p
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|ext| {
-                    let lower = ext.to_ascii_lowercase();
-                    lower == "mp4" || lower == "webm" || lower == "avi" || lower == "wmv" || lower == "mpg" || lower == "mpeg"
-                })
-                .unwrap_or(false);
-            if is_video {
+            if is_video_file(p) {
                 if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
                     total_duration_ms = total_duration_ms.max(dur);
                 }
@@ -191,26 +183,32 @@ impl PlaySession {
     /// 같은 차트를 처음부터 다시 시작한다. 하이스피드는 현재 값을 유지한다.
     fn restart(&mut self) {
         self.audio.stop_all();
-        if let Ok(mut new_sess) = PlaySession::new(self.raw_text.clone(), &self.ext, self.chart_dir.as_deref()) {
-            new_sess.scroll.high_speed = self.scroll.high_speed;
-            *self = new_sess;
+        match PlaySession::new(self.raw_text.clone(), &self.ext, self.chart_dir.as_deref()) {
+            Ok(mut new_sess) => {
+                new_sess.scroll.high_speed = self.scroll.high_speed;
+                *self = new_sess;
+            }
+            Err(err) => {
+                eprintln!("[BMS] Failed to restart chart: {}", err);
+            }
         }
     }
+}
+
+fn is_video_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|ext| {
+            let lower = ext.to_ascii_lowercase();
+            matches!(lower.as_str(), "mp4" | "webm" | "avi" | "wmv" | "mpg" | "mpeg")
+        })
+        .unwrap_or(false)
 }
 
 fn sync_session_bga(visual: &mut VisualRenderer, sess: &PlaySession) {
     visual.bga.stop();
     if let Some(ref path) = sess.bga_path {
-        let is_video = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|ext| {
-                let lower = ext.to_ascii_lowercase();
-                lower == "mp4" || lower == "webm" || lower == "avi" || lower == "wmv" || lower == "mpg" || lower == "mpeg"
-            })
-            .unwrap_or(false);
-
-        if is_video {
+        if is_video_file(path) {
             visual.bga.load_video(path, sess.current_ms);
         } else {
             visual.bga.load_image(path);
@@ -320,7 +318,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sync_session_bga(&mut visual, &sess);
                 AppScene::Playing(sess)
             }
-            Err(_) => AppScene::Standby,
+            Err(err) => {
+                eprintln!("[BMS] Failed to load {:?}: {}", path, err);
+                AppScene::Standby
+            }
         }
     } else {
         AppScene::Standby
@@ -375,16 +376,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             cur_x += lw;
                         }
 
-                        for (lane, grade) in sess.engine.drain_hit_events() {
-                            let lw = if lane == 0 || lane == 10 { scratch_w } else { key_w };
-                            let cx = lane_x_positions[lane] + lw / 2;
-                            let l_color = bms_player::render::procedural::ProceduralTextures::get_lane_color(sess.parsed.play_style, lane);
-                            visual.trigger_hit_explosion(cx, judge_y, grade, l_color);
-                            visual.trigger_key_down(lane);
+                        let hit_events = sess.engine.drain_hit_events();
+                        for (lane, grade) in &hit_events {
+                            if *lane >= 20 {
+                                continue;
+                            }
+                            let lw = if *lane == 0 || *lane == 10 { scratch_w } else { key_w };
+                            let cx = lane_x_positions[*lane] + lw / 2;
+                            let l_color = bms_player::render::procedural::ProceduralTextures::get_lane_color(sess.parsed.play_style, *lane);
+                            visual.trigger_hit_explosion(cx, judge_y, *grade, l_color);
+                            visual.trigger_key_down(*lane);
                         }
 
-                        if let Some((grade, timing, _)) = sess.engine.judge.last_judge {
-                            visual.trigger_judge_popup(grade, timing);
+                        if !hit_events.is_empty() {
+                            if let Some((grade, timing, _)) = sess.engine.judge.last_judge {
+                                visual.trigger_judge_popup(grade, timing);
+                            }
                         }
 
                         while sess.last_bgm_row_idx < sess.timeline.rows.len() {
@@ -482,17 +489,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     };
                     if clicked_open {
                         if let Some(path) = open_bms_file_dialog() {
-                            if let Ok(new_sess) = load_bms_chart(&path) {
-                                sync_session_bga(&mut visual, &new_sess);
-                                scene = AppScene::Playing(new_sess);
+                            match load_bms_chart(&path) {
+                                Ok(new_sess) => {
+                                    sync_session_bga(&mut visual, &new_sess);
+                                    scene = AppScene::Playing(new_sess);
+                                }
+                                Err(err) => {
+                                    eprintln!("[BMS] Failed to load {:?}: {}", path, err);
+                                }
                             }
                         }
                     }
                 }
                 WindowEvent::DroppedFile(path) => {
-                    if let Ok(new_sess) = load_bms_chart(&path) {
-                        sync_session_bga(&mut visual, &new_sess);
-                        scene = AppScene::Playing(new_sess);
+                    match load_bms_chart(&path) {
+                        Ok(new_sess) => {
+                            sync_session_bga(&mut visual, &new_sess);
+                            scene = AppScene::Playing(new_sess);
+                        }
+                        Err(err) => {
+                            eprintln!("[BMS] Failed to load {:?}: {}", path, err);
+                        }
                     }
                 }
                 WindowEvent::KeyboardInput {
@@ -506,9 +523,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } => match &mut scene {
                     AppScene::Standby => {
                         if key == VirtualKeyCode::Space || key == VirtualKeyCode::D {
-                            if let Ok(sess) = PlaySession::new(create_sample_demo_bms(), "bms", None) {
-                                sync_session_bga(&mut visual, &sess);
-                                scene = AppScene::Playing(sess);
+                            match PlaySession::new(create_sample_demo_bms(), "bms", None) {
+                                Ok(sess) => {
+                                    sync_session_bga(&mut visual, &sess);
+                                    scene = AppScene::Playing(sess);
+                                }
+                                Err(err) => {
+                                    eprintln!("[BMS] Failed to load demo chart: {}", err);
+                                }
                             }
                         }
                     }

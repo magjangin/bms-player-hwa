@@ -1,23 +1,22 @@
 # bms player — 인수인계 문서 (AGENTS.md)
 
-> 작성일 2026-11-15. 폴더의 코드·프로젝트 파일·기존 문서와 실제 게임 설치 폴더(Steam `.acf`, `UnityPlayer.dll`, `MelonLoader.dll`)를 읽어 정리했다.
-> 이 문서 작성 시점에 인게임 재검증은 하지 않았다. **"실측"** 표시는 디스크에서 직접 읽은 값, **"미확인"**은 다음 세션에서 확인할 항목이다.
+> 최종 갱신일 2026-12-20. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
 
 ## 0. 프로젝트 개요
 
-- **무엇인가:** Rust로 만든 아케이드 BMS 플레이어. 원본 코드·디컴파일 없이 관찰 가능한 동작과 수학적 명세만으로 구현(클린룸). 오토플레이 반복 재생과 하이스피드 조절만 지원. 계획은 `계획문서.md`.
-- **종류:** 게임 모드가 아닌 앱/도구
-- **최근 수정일(파일 기준):** 2026-11-05
-- **git 원격:** `H:\local-repos\bms`
-- **최근 커밋:**
-  - `625712a Add GitHub Sponsors funding configuration`
-  - `10800cf Remove clean-room wording from titles, docs and test fixtures`
-  - `be21878 Rename spec_test_vectors.rs to test_vectors.rs and drop spec notes from docs`
-  - `26941f0 Remove remaining spec citations from comments and docs`
-  - `308106e Remove spec folder and clean up spec citations in docs`
+- **무엇인가:** Rust로 만든 아케이드 BMS 플레이어. 오토플레이 반복 재생과 하이스피드(노트 간격) 조절만 지원. 계획·이력은 `계획문서.md`.
+- **종류:** 단독 데스크톱 앱 (Rust `edition = 2021`, `Cargo.toml`)
+- **git 원격:** `https://github.com/magjangin/bms-player-hwa.git` (PUBLIC, Git 태그/CI 없음)
+- **브랜치 주의:** 로컬 `master` → 원격 `origin/main` 추적. 푸시 시 `git push origin master:main` 사용.
+- **최근 커밋 (감사 직전 기준):**
+  - `20deb65 docs: add English, Japanese and Simplified Chinese translations for docs`
+  - `449c0b3 docs: add English, Japanese and Simplified Chinese READMEs`
+  - `c6d2801 Merge branch 'refactor/split-large-files'`
+  - `fdafbf3 refactor: split files exceeding 600 lines`
+  - `89373bf docs: 프로젝트 인수인계 문서(AGENTS.md, CLAUDE.md) 추가`
 - **먼저 읽을 기존 문서:**
-  - [README.md](README.md)
-  - [계획문서.md](계획문서.md)
+  - [README.md](README.md) (다국어: `README.en.md`, `README.ja.md`, `README.zh-CN.md`)
+  - [계획문서.md](계획문서.md) (다국어: `계획문서.en.md`, `계획문서.ja.md`, `계획문서.zh-CN.md`)
 
 ## 1. 게임 버전 및 고정 여부
 
@@ -25,46 +24,57 @@
 
 ## 2. 런타임 백엔드 및 디컴파일 경로
 
-- 게임 모드가 아님. 런타임/언어: Rust (`Cargo.toml`)
+- 게임 모드가 아님. 런타임/언어: Rust (`rustc 1.99.1`, `Cargo.toml`).
 
 ## 3. 설계 의도와 우회 사유 (Rationale)
 
-코드 주석과 기존 문서에서 작성자가 남긴 의도·주의 문장을 그대로 옮겼다(파일:줄).
+- **1P 전용 고정 (`src/bms/style.rs`, `src/bms/parser/mod.rs`):** 원래 명세(싱글/더블, 10K/14K)와 달리 `PlayStyle::is_double()`은 항상 `false`이며 `parse_bms`가 10K/14K를 5K/7K로 정규화한다. 2P 채널(`2x`/`4x`/`6x`)은 BGM으로 처리. 더블 플레이를 되살리려면 `is_double()`과 파서 정규화 두 곳만 되돌리면 된다.
+- **오토플레이 + 하이스피드 전용 (`src/main.rs`):** 수동 플레이·마디 이동·음악 배속·레인 옵션 조작은 앱에서 제외되었다. 내부 모듈(`src/input`, `src/options`, `src/scroll`, `src/timing`)과 테스트는 라이브러리에 유지한다.
+- **다중 인코딩 감지 (`src/bms/encoding.rs`):** BOM(UTF-32 LE/BE, UTF-8, UTF-16 LE/BE) → 64 KiB UTF-8 판별 → Shift-JIS(CP932) 폴백. `as_chunks` 기반으로 정렬 미보장 슬라이스에서도 UB 없이 디코드한다. UTF-8 BOM 뒤 손상 바이트가 있으면 경고 출력 후 손실 폴백(`from_utf8_lossy`)으로 복구한다.
+- **한글 UI (`src/render/font.rs`):** `fontdue` + 시스템 폰트(`malgun.ttf` → `malgunbd.ttf` → `gulim.ttc` → `arial.ttf`).
+- **외부 도구 캐싱 (`src/render/bga.rs`):** `ffmpeg`/`ffprobe` 경로는 `OnceLock`으로 프로세스당 1회만 탐색하며, 프레임 채널은 `sync_channel(3)`으로 제한해 메인 스레드 정지 시 메모리 폭증을 방지한다.
 
-- `README.md:7` — 명세 이탈 (의도된 변경)**
-- `README.md:20` — 다중 인코딩 자동 감지**: BOM (UTF-8, UTF-16 LE/BE, UTF-32 LE/BE) 우선 처리 및 64 KiB 유효성 검사 기반 UTF-8 자동 판별, Shift-JIS (CP932) 폴백.
-- `README.md:56` — 한글 UI**: `fontdue`와 시스템 폰트(`C:\Windows\Fonts\malgun.ttf` 우선, 없으면 `malgunbd.ttf` → `gulim.ttc` → `arial.ttf` 순으로 폴백)로 한글 곡명/아티스트와 UI 문구를 렌더링합니다.
-- `계획문서.md:64` — 명세 이탈**: 원래 명세(건반 싱글/더블 지원, 10키·14키 레인 배치)와 달리 1P 전용으로 고정했다. 사용자 요청에 따른 의도된 변경이며, 더블 플레이를 되살리려면 `is_double()`과 파서 정규화 두 곳만 되돌리면 된다. 수동 플레이·수동 재시작·마디 이동 등도 같은 요청으로 앱에서 제외했다.
+## 4. 모듈 구조
 
-## 4. 핵심 훅 시그니처와 주입 파이프라인
+- `src/main.rs`: 이벤트 루프, `PlaySession`, 자동 리플레이, 파일 열기/드래그&드롭, 로드 오류 로그
+- `src/bms/encoding.rs`, `src/bms/preprocessor.rs`, `src/bms/style.rs`
+- `src/bms/parser/`: `mod.rs`, `types.rs`, `events.rs`, `compensation.rs`
+- `src/timing/mod.rs`, `src/scroll/mod.rs`, `src/judge/mod.rs`, `src/input/mod.rs`, `src/options/mod.rs`
+- `src/audio/mod.rs`: `Arc<[u8]>` 제로카피 재생(`ArcBytes`), 하위 폴더 오디오 인덱스 1회 구축
+- `src/render/`: `mod.rs`(`ScrollFrameCache` 누적 스크롤 조회), `bga.rs`, `canvas.rs`, `font.rs`, `hud.rs`, `procedural.rs`, `standby.rs`
+- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(14), `render_snapshot_test.rs`(4)
 
-- **주요 소스 파일(큰 순):**
-  - `src\bms\parser.rs`
-  - `src\render\mod.rs`
-  - `tests\test_vectors.rs`
-  - `src\main.rs`
-  - `src\judge\mod.rs`
-  - `src\render\procedural.rs`
-  - `src\timing\mod.rs`
-  - `src\render\font.rs`
-  - `src\render\bga.rs`
-  - `src\render\canvas.rs`
-  - `src\options\mod.rs`
-  - `src\audio\mod.rs`
+## 5. 해결된 이슈 및 남은 주의사항
 
-## 5. 시도했다가 실패한 것들 (Dead Ends)
+- **해결됨 (2026-12-20 감사):**
+  - `src/bms/encoding.rs`: UTF-16/UTF-32 BOM 디코드의 `unsafe from_raw_parts` 정렬 UB 제거(`as_chunks`), UTF-8 BOM 손상 바이트 손실 폴백.
+  - `src/bms/preprocessor.rs`: 중첩 `#RANDOM`/`#IF`/`#ENDIF` 스택 분리, `#ELSEIF`의 `None == None` 오매칭 차단.
+  - `src/bms/parser/mod.rs`: `#BPM`/`#BPMxx`/`#STOPxx`/`#TOTAL`/채널 `02` 유한수·범위 검증, 미사용 `_upper` 할당 제거, `#BASE 62` 공백 처리 보강.
+  - `src/bms/parser/events.rs`: 분수 정렬 비교 `u128` 전환(오버플로 방지).
+  - `src/bms/parser/compensation.rs`: 폴더 자동 BGA 탐색 결과 정렬로 결정론적 선택 보장.
+  - `src/timing/mod.rs`: `base_bpm` 0/NaN/Inf 방어, `calculate_measure_starts` O(R³) → O(R + LN) 개선.
+  - `src/scroll/mod.rs`, `src/render/mod.rs`: 이진 탐색 및 프레임당 누적 스크롤 캐시(`ScrollFrameCache`)로 O(N·R) 병목 해소, `lane >= 20` 경계 가드.
+  - `src/audio/mod.rs`: `(**data).clone()` 제거(`ArcBytes` 제로카피), 누락 음원 재귀 탐색 시 디렉터리 인덱스 1회 생성.
+  - `src/render/bga.rs`: `ffmpeg`/`ffprobe` 탐색 `OnceLock` 캐시, `stop()`·실패 경로 `child.wait()` 좀비 방지, `sync_channel(3)` 상한, 길이 파싱 유한수 검증.
+  - `src/render/canvas.rs`: `blit_rgba` 입력 버퍼 길이 검증 추가.
+  - `src/render/procedural.rs`: `3.141` → `std::f32::consts::PI` (clippy 오류 해소), `draw_ln_body` 사인파 프로파일 사전 계산.
+  - `src/options/mod.rs`: `LaneOption::OddEven`의 `n <= 3` 무한 루프 방지.
+  - `src/judge/mod.rs`: `lane >= 20` 경계 가드, 도달 불가 분기 제거.
+  - `src/main.rs`: 판정 팝업이 매 프레임 `age_ms = 0`으로 고정되던 버그 수정(새 `hit_events` 발생 시에만 트리거), `is_video_file` 통합, 차트 로드/재시작 실패 `eprintln!` 출력.
+- **남은 리스크 / 미확인:**
+  - `ScrollCalculator::compute_distance`는 BPM 변경과 STOP이 동일 행에 있을 때 `row.stop_ms`를 변경 전 `bpm_during`으로 차감한다(기존 동작 유지). 변경 시 기존 차트 스크롤 감각이 달라질 수 있어 사용자 확인 전 미수정.
+  - `render_frame`은 `compute_distance`/`ScrollFrameCache`에 `base_bpm` 대신 `timeline.stats.main_bpm_time`을 전달한다(기존 동작 유지).
+  - 실제 오디오·BGA 영상이 있는 차트의 실기 재생 및 `ffprobe` 기반 자동 리플레이 시점은 미확인.
+  - `T11`~`T13`(판정·게이지·스코어) 기대값은 손계산 기준이며 별도 참조 실행 교차 검증은 없다.
 
-코드 주석과 기존 문서에서 실패·크래시·금지 관련 문장을 그대로 옮겼다(파일:줄). 같은 방법을 다시 시도하기 전에 해당 위치를 읽을 것.
+## 6. 빌드·검증 명령 및 배포 경로
 
-- `README.md:96` — T24**: 롱노트와 일반 노트 위치 겹침, `#LNOBJ` 투명 노트 예외 검증 (테스트 2개).
-- `계획문서.md:4` — 명세를 기준으로 BMS 플레이어(Rust)의 누락 요구사항과 명백한 버그를 정리하고, 명세 검증 벡터 전체를 테스트로 확인한다.
-- `계획문서.md:62` — `AudioEngine::play_sound`는 키음마다 원본 바이트를 복제한다 (`(**data).clone()`). 명백한 버그는 아니므로 이번 작업에서 건드리지 않았다.
-
-## 6. 빌드 명령 및 배포 경로
-
-- Rust: `cargo build --release` (실행: `cargo run --release`)
+- 테스트: `cargo test` (총 **36개**: `test_vectors` 18 + `test_vectors_extended` 14 + `render_snapshot_test` 4)
+- 정적 검사: `cargo clippy --all-targets`
+- 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 
 ## 7. 다음 작업자에게
 
-- 작업 전 기존 문서(0절)부터 읽는다.
-- 인게임 동작을 확인하면 3·5절의 **미확인** 항목을 실제 내용으로 바꾼다.
+- 작업 전 `README.md`, `계획문서.md`, 본 문서를 먼저 확인한다.
+- 푸시는 `master`를 원격 `main`으로 보낸다 (`git push origin master:main`).
+- `ScrollCalculator`의 STOP+BPM 동시 행 처리나 `render_frame`의 `main_bpm_time` 전달 변경은 실기 차트 비교 후 결정한다.

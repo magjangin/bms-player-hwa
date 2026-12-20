@@ -8,7 +8,7 @@
 
 > **명세 이탈 (의도된 변경)**
 > - **1P 전용**: 원래 명세(싱글/더블 지원, 10키·14키 레인 배치)와 달리 더블 플레이를 지원하지 않습니다.
->   - 파서가 10키/14키 차트를 5키/7키로 정규화합니다 (`src/bms/parser.rs` `parse_bms`).
+>   - 파서가 10키/14키 차트를 5키/7키로 정규화합니다 (`src/bms/parser/mod.rs` `parse_bms`).
 >   - `PlayStyle::is_double()`은 항상 `false`입니다 (`src/bms/style.rs`).
 >   - 2P 채널(`2x`/`4x`/`6x`)은 레인에 매핑되지 않고 BGM으로 재생됩니다.
 >   - 더블 플레이를 되살리려면 `is_double()`과 파서 정규화 두 곳만 되돌리면 됩니다.
@@ -64,14 +64,15 @@
 
 ## 🧪 테스트
 
-`cargo test`는 총 **31개** 테스트를 실행하며 전부 통과합니다.
+`cargo test`는 총 **36개** 테스트를 실행하며 전부 통과합니다.
 
 | 파일 | 개수 | 내용 |
 |---|---|---|
-| `tests/test_vectors.rs` | 27 | 명세 검증 벡터 T1~T24(25개 테스트, T24는 2개) + BGM/BGA 보정 1개 + 1P 전용 고정 1개 |
+| `tests/test_vectors.rs` | 18 | 명세 검증 벡터 T1~T7, T9~T13, T17, T19~T23 |
+| `tests/test_vectors_extended.rs` | 14 | 확장 검증 벡터 T8, T14~T16, T18, T24(2개) + BGM/BGA 보정 + 1P 전용 고정 + 인코딩/전처리/헤더/레인 옵션/스크롤 회귀 테스트 5개 |
 | `tests/render_snapshot_test.rs` | 4 | 대기/플레이 화면 스냅샷 PNG 생성(`target/`), 14키 차트가 1P 레인만 렌더링하는지, BGA 재생 상태 |
 
-### 명세 검증 벡터 (`tests/test_vectors.rs`)
+### 명세 검증 벡터 (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
 - **T1**: 기본 시각(2000, 3000 ms), 0마디 노트 존재 시 빈 마디 선행 삽입 검증.
 - **T2**: BPM 변경(120 -> 240) 및 통계(최소 120, 최대 240) 검증.
 - **T3**: STOP(96틱 = 1000 ms) 처리 후 노트 시각(2000, 2500, 3000, 4500 ms) 검증.
@@ -134,7 +135,7 @@
 
 ### 빌드 및 테스트
 ```powershell
-cargo test            # 31개 테스트 실행 (전체 통과)
+cargo test            # 36개 테스트 실행 (전체 통과)
 cargo build --release # 최적화된 릴리즈 바이너리 생성
 ```
 

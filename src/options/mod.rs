@@ -85,6 +85,10 @@ pub fn generate_lane_permutation<R: Rng>(n: usize, option: LaneOption, rng: &mut
             v
         }
         LaneOption::OddEven => {
+            // For n <= 3, odd/even partitioning can only produce identity or its reverse.
+            if n <= 3 {
+                return (1..=n).collect();
+            }
             let identity: Vec<usize> = (1..=n).collect();
             let rev_identity: Vec<usize> = (1..=n).rev().collect();
             loop {

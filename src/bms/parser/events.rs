@@ -157,11 +157,12 @@ pub(super) fn build_and_resolve_events(
         })
         .collect();
 
-    // Sort events by measure and fraction
+    // Sort events by measure and fraction (u128 avoids overflow on very wide slot counts)
     events.sort_by(|a, b| {
-        a.measure
-            .cmp(&b.measure)
-            .then_with(|| (a.fraction.0 * b.fraction.1).cmp(&(b.fraction.0 * a.fraction.1)))
+        a.measure.cmp(&b.measure).then_with(|| {
+            ((a.fraction.0 as u128) * (b.fraction.1 as u128))
+                .cmp(&((b.fraction.0 as u128) * (a.fraction.1 as u128)))
+        })
     });
 
     // -------------------------------------------------------------

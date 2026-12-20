@@ -114,20 +114,26 @@ impl ParsedBms {
 
                     if selected_bga_id.is_none() {
                         if let Ok(entries) = std::fs::read_dir(dir) {
-                            for entry in entries.flatten() {
-                                let p = entry.path();
-                                if p.is_file() {
-                                    if let Some(ext) = p.extension().and_then(|s| s.to_str()) {
-                                        if ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("webm") {
-                                            if let Some(fname) = p.file_name().and_then(|s| s.to_str()) {
-                                                let auto_id = "__AUTO_BGA__".to_string();
-                                                self.header.bmp_table.insert(auto_id.clone(), fname.to_string());
-                                                selected_bga_id = Some(auto_id);
-                                                break;
-                                            }
-                                        }
+                            let mut found_files: Vec<String> = entries
+                                .flatten()
+                                .filter_map(|entry| {
+                                    let p = entry.path();
+                                    if !p.is_file() {
+                                        return None;
                                     }
-                                }
+                                    let ext = p.extension()?.to_str()?;
+                                    if ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("webm") {
+                                        p.file_name()?.to_str().map(|s| s.to_string())
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .collect();
+                            found_files.sort();
+                            if let Some(fname) = found_files.into_iter().next() {
+                                let auto_id = "__AUTO_BGA__".to_string();
+                                self.header.bmp_table.insert(auto_id.clone(), fname);
+                                selected_bga_id = Some(auto_id);
                             }
                         }
                     }

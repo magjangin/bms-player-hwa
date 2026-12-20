@@ -2,9 +2,37 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+
+fn find_tool(candidates: &[&str]) -> Option<String> {
+    for &exe in candidates {
+        if Path::new(exe).is_file() {
+            return Some(exe.to_string());
+        }
+        if let Ok(output) = Command::new(exe).arg("-version").output() {
+            if output.status.success() {
+                return Some(exe.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn resolve_ffmpeg() -> Option<&'static str> {
+    static FFMPEG: OnceLock<Option<String>> = OnceLock::new();
+    FFMPEG
+        .get_or_init(|| find_tool(&["C:\\ffmpeg\\bin\\ffmpeg.exe", "ffmpeg.exe", "ffmpeg"]))
+        .as_deref()
+}
+
+fn resolve_ffprobe() -> Option<&'static str> {
+    static FFPROBE: OnceLock<Option<String>> = OnceLock::new();
+    FFPROBE
+        .get_or_init(|| find_tool(&["C:\\ffmpeg\\bin\\ffprobe.exe", "ffprobe.exe", "ffprobe"]))
+        .as_deref()
+}
 
 pub const BGA_WIDTH: usize = 480;
 pub const BGA_HEIGHT: usize = 480;
@@ -110,29 +138,8 @@ impl BgaPlayer {
             }
         }
 
-        // Look for ffmpeg binary
-        let ffmpeg_candidates = [
-            "C:\\ffmpeg\\bin\\ffmpeg.exe",
-            "ffmpeg.exe",
-            "ffmpeg",
-        ];
-
-        let mut ffmpeg_exe = None;
-        for exe in &ffmpeg_candidates {
-            if Path::new(exe).is_file() {
-                ffmpeg_exe = Some(exe.to_string());
-                break;
-            }
-            // Check if available on system PATH
-            if let Ok(output) = Command::new(exe).arg("-version").output() {
-                if output.status.success() {
-                    ffmpeg_exe = Some(exe.to_string());
-                    break;
-                }
-            }
-        }
-
-        let ffmpeg_bin = match ffmpeg_exe {
+        // Look for ffmpeg binary (cached once per process)
+        let ffmpeg_bin = match resolve_ffmpeg() {
             Some(bin) => bin,
             None => {
                 // If ffmpeg is not available, we keep the static thumbnail if present
@@ -177,14 +184,19 @@ impl BgaPlayer {
 
         let stdout = match child.stdout.take() {
             Some(out) => out,
-            None => return self.has_image,
+            None => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return self.has_image;
+            }
         };
 
         let child_arc = Arc::new(Mutex::new(child));
         self.video_child = Some(child_arc.clone());
         self.active_video_path = Some(video_path.to_path_buf());
 
-        let (tx, rx) = channel::<Vec<u8>>();
+        // Bounded channel prevents unbounded RAM growth if main thread stalls (e.g. modal file dialog)
+        let (tx, rx) = sync_channel::<Vec<u8>>(3);
         self.frame_rx = Some(rx);
 
         // Background frame reader thread
@@ -192,14 +204,9 @@ impl BgaPlayer {
             let mut reader = stdout;
             let mut buf = vec![0u8; FRAME_BYTES];
 
-            loop {
-                match reader.read_exact(&mut buf) {
-                    Ok(_) => {
-                        if tx.send(buf.clone()).is_err() {
-                            break;
-                        }
-                    }
-                    Err(_) => break,
+            while reader.read_exact(&mut buf).is_ok() {
+                if tx.send(buf.clone()).is_err() {
+                    break;
                 }
             }
         }));
@@ -247,6 +254,7 @@ impl BgaPlayer {
         if let Some(child_arc) = self.video_child.take() {
             if let Ok(mut child) = child_arc.lock() {
                 let _ = child.kill();
+                let _ = child.wait();
             }
         }
         self.frame_rx = None;
@@ -272,70 +280,52 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
     }
 
     // 1. Try ffprobe (fastest and most accurate for all video/audio formats)
-    let ffprobe_candidates = [
-        "C:\\ffmpeg\\bin\\ffprobe.exe",
-        "ffprobe.exe",
-        "ffprobe",
-    ];
-
-    for exe in &ffprobe_candidates {
-        if Path::new(exe).is_file() || Command::new(exe).arg("-version").output().is_ok() {
-            if let Ok(output) = Command::new(exe)
-                .args(&[
-                    "-v", "error",
-                    "-show_entries", "format=duration",
-                    "-of", "default=noprint_wrappers=1:nokey=1",
-                ])
-                .arg(path)
-                .output()
-            {
-                if output.status.success() {
-                    let s = String::from_utf8_lossy(&output.stdout);
-                    if let Ok(sec) = s.trim().parse::<f64>() {
-                        if sec > 0.0 {
-                            return Some(sec * 1000.0);
-                        }
+    if let Some(exe) = resolve_ffprobe() {
+        if let Ok(output) = Command::new(exe)
+            .args([
+                "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+            ])
+            .arg(path)
+            .output()
+        {
+            if output.status.success() {
+                let s = String::from_utf8_lossy(&output.stdout);
+                if let Ok(sec) = s.trim().parse::<f64>() {
+                    if sec.is_finite() && sec > 0.0 {
+                        return Some(sec * 1000.0);
                     }
                 }
             }
-            break;
         }
     }
 
     // 2. Fallback: try ffmpeg -i <path> (parses "Duration: HH:MM:SS.ss")
-    let ffmpeg_candidates = [
-        "C:\\ffmpeg\\bin\\ffmpeg.exe",
-        "ffmpeg.exe",
-        "ffmpeg",
-    ];
-
-    for exe in &ffmpeg_candidates {
-        if Path::new(exe).is_file() || Command::new(exe).arg("-version").output().is_ok() {
-            if let Ok(output) = Command::new(exe)
-                .arg("-i")
-                .arg(path)
-                .output()
-            {
-                let err_str = String::from_utf8_lossy(&output.stderr);
-                if let Some(pos) = err_str.find("Duration: ") {
-                    let rest = &err_str[pos + 10..];
-                    let time_part = rest.split(',').next().unwrap_or("").trim();
-                    let parts: Vec<&str> = time_part.split(':').collect();
-                    if parts.len() == 3 {
-                        if let (Ok(h), Ok(m), Ok(s)) = (
-                            parts[0].parse::<f64>(),
-                            parts[1].parse::<f64>(),
-                            parts[2].parse::<f64>(),
-                        ) {
-                            let total_sec = h * 3600.0 + m * 60.0 + s;
-                            if total_sec > 0.0 {
-                                return Some(total_sec * 1000.0);
-                            }
+    if let Some(exe) = resolve_ffmpeg() {
+        if let Ok(output) = Command::new(exe)
+            .arg("-i")
+            .arg(path)
+            .output()
+        {
+            let err_str = String::from_utf8_lossy(&output.stderr);
+            if let Some(pos) = err_str.find("Duration: ") {
+                let rest = &err_str[pos + 10..];
+                let time_part = rest.split(',').next().unwrap_or("").trim();
+                let parts: Vec<&str> = time_part.split(':').collect();
+                if parts.len() == 3 {
+                    if let (Ok(h), Ok(m), Ok(s)) = (
+                        parts[0].parse::<f64>(),
+                        parts[1].parse::<f64>(),
+                        parts[2].parse::<f64>(),
+                    ) {
+                        let total_sec = h * 3600.0 + m * 60.0 + s;
+                        if total_sec.is_finite() && total_sec > 0.0 {
+                            return Some(total_sec * 1000.0);
                         }
                     }
                 }
             }
-            break;
         }
     }
 

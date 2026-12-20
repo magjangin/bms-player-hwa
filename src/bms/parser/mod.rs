@@ -22,7 +22,8 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         let trimmed = line.trim();
         if trimmed.starts_with('#') {
             let upper = trimmed.to_ascii_uppercase();
-            if upper.starts_with("#BASE 62") && allow_base62 {
+            let mut words = upper.split_whitespace();
+            if allow_base62 && matches!((words.next(), words.next()), (Some("#BASE"), Some("62"))) {
                 declared_base62 = true;
             }
             if upper.starts_with("#WAV") || upper.starts_with("#BMP") {
@@ -80,14 +81,15 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         }
 
         let line_content = &trimmed[1..];
-        let _upper = line_content.to_ascii_uppercase();
 
         // 1. Data line: #MMMCC:DATA
         if line_content.len() >= 6 && line_content.as_bytes()[5] == b':' {
             let m_bytes = &line_content.as_bytes()[0..3];
-            let _c_bytes = &line_content.as_bytes()[3..5];
             if m_bytes.iter().all(|b| b.is_ascii_digit()) {
-                let m_num = line_content[0..3].parse::<usize>().unwrap();
+                let m_num = match line_content[0..3].parse::<usize>() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
                 let ch_str = &line_content[3..5];
                 if let Ok(ch_num) = ch_str.parse::<u8>() {
                     max_measure_found = Some(max_measure_found.map_or(m_num, |cur| cur.max(m_num)));
@@ -102,7 +104,9 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                     if ch_num == 2 {
                         // Channel 02: measure length multiplier (float, single value)
                         if let Ok(l) = valid_data.parse::<f64>() {
-                            measure_lengths.insert(m_num, l);
+                            if l.is_finite() && l > 0.0 {
+                                measure_lengths.insert(m_num, l);
+                            }
                         }
                         continue;
                     }
@@ -176,8 +180,10 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         if cmd == "BPM" && !has_double_space_after_cmd {
             if !bpm_set {
                 if let Ok(val) = rest_of_line.parse::<f64>() {
-                    header.base_bpm = val;
-                    bpm_set = true;
+                    if val.is_finite() && val != 0.0 {
+                        header.base_bpm = val;
+                        bpm_set = true;
+                    }
                 }
             }
         } else if cmd == "TITLE" {
@@ -222,8 +228,10 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         } else if cmd == "TOTAL" {
             if !header.total_specified {
                 if let Ok(tot) = rest_of_line.parse::<f64>() {
-                    header.total = tot;
-                    header.total_specified = true;
+                    if tot.is_finite() && tot >= 0.0 {
+                        header.total = tot;
+                        header.total_specified = true;
+                    }
                 }
             }
         } else if cmd == "DIFFICULTY" {
@@ -262,12 +270,16 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         } else if cmd.starts_with("BPM") && cmd.len() > 3 {
             let idx = normalize_id(&cmd[3..], header.base62);
             if let Ok(val) = rest_of_line.parse::<f64>() {
-                header.bpm_table.insert(idx, val);
+                if val.is_finite() && val != 0.0 {
+                    header.bpm_table.insert(idx, val);
+                }
             }
         } else if cmd.starts_with("STOP") && cmd.len() > 4 {
             let idx = normalize_id(&cmd[4..], header.base62);
             if let Ok(val) = rest_of_line.parse::<f64>() {
-                header.stop_table.insert(idx, val);
+                if val.is_finite() && val >= 0.0 {
+                    header.stop_table.insert(idx, val);
+                }
             }
         }
     }
