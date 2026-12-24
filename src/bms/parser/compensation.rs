@@ -86,7 +86,9 @@ impl ParsedBms {
         if !has_any_bga {
             let mut selected_bga_id: Option<String> = None;
 
-            for (id, file_path) in &self.header.bmp_table {
+            let mut bmp_entries: Vec<(&String, &String)> = self.header.bmp_table.iter().collect();
+            bmp_entries.sort_by(|a, b| a.0.cmp(b.0));
+            for (id, file_path) in bmp_entries {
                 let lower = file_path.to_ascii_lowercase();
                 if lower.ends_with(".mp4") || lower.ends_with(".mpg") || lower.ends_with(".mpeg")
                     || lower.ends_with(".avi") || lower.ends_with(".wmv") || lower.ends_with(".webm")

@@ -64,12 +64,12 @@
 
 ## 🧪 테스트
 
-`cargo test`는 총 **36개** 테스트를 실행하며 전부 통과합니다.
+`cargo test`는 총 **37개** 테스트를 실행하며 전부 통과합니다.
 
 | 파일 | 개수 | 내용 |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | 명세 검증 벡터 T1~T7, T9~T13, T17, T19~T23 |
-| `tests/test_vectors_extended.rs` | 14 | 확장 검증 벡터 T8, T14~T16, T18, T24(2개) + BGM/BGA 보정 + 1P 전용 고정 + 인코딩/전처리/헤더/레인 옵션/스크롤 회귀 테스트 5개 |
+| `tests/test_vectors_extended.rs` | 15 | 확장 검증 벡터 T8, T14~T16, T18, T24(2개) + BGM/BGA 보정 + 1P 전용 고정 + 인코딩/전처리/헤더/레인 옵션/스크롤/3자리 인덱스 분리 회귀 테스트 6개 |
 | `tests/render_snapshot_test.rs` | 4 | 대기/플레이 화면 스냅샷 PNG 생성(`target/`), 14키 차트가 1P 레인만 렌더링하는지, BGA 재생 상태 |
 
 ### 명세 검증 벡터 (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
@@ -135,7 +135,7 @@
 
 ### 빌드 및 테스트
 ```powershell
-cargo test            # 36개 테스트 실행 (전체 통과)
+cargo test            # 37개 테스트 실행 (전체 통과)
 cargo build --release # 최적화된 릴리즈 바이너리 생성
 ```
 

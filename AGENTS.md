@@ -1,6 +1,6 @@
 # bms player — 인수인계 문서 (AGENTS.md)
 
-> 최종 갱신일 2026-12-20. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
+> 최종 갱신일 2026-12-24. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
 
 ## 0. 프로젝트 개요
 
@@ -9,11 +9,11 @@
 - **git 원격:** `https://github.com/magjangin/bms-player-hwa.git` (PUBLIC, Git 태그/CI 없음)
 - **브랜치 주의:** 로컬 `master` → 원격 `origin/main` 추적. 푸시 시 `git push origin master:main` 사용.
 - **최근 커밋 (감사 직전 기준):**
-  - `20deb65 docs: add English, Japanese and Simplified Chinese translations for docs`
-  - `449c0b3 docs: add English, Japanese and Simplified Chinese READMEs`
-  - `c6d2801 Merge branch 'refactor/split-large-files'`
-  - `fdafbf3 refactor: split files exceeding 600 lines`
-  - `89373bf docs: 프로젝트 인수인계 문서(AGENTS.md, CLAUDE.md) 추가`
+  - `50f2be7 fix: audit safety, format resilience, performance, and docs`
+  - `5b7045e docs: add English, Japanese and Simplified Chinese translations for docs`
+  - `9d0f7a8 docs: add English, Japanese and Simplified Chinese READMEs`
+  - `bee7e26 Merge branch 'refactor/split-large-files'`
+  - `d9bb7fe refactor: split files exceeding 600 lines`
 - **먼저 읽을 기존 문서:**
   - [README.md](README.md) (다국어: `README.en.md`, `README.ja.md`, `README.zh-CN.md`)
   - [계획문서.md](계획문서.md) (다국어: `계획문서.en.md`, `계획문서.ja.md`, `계획문서.zh-CN.md`)
@@ -42,10 +42,14 @@
 - `src/timing/mod.rs`, `src/scroll/mod.rs`, `src/judge/mod.rs`, `src/input/mod.rs`, `src/options/mod.rs`
 - `src/audio/mod.rs`: `Arc<[u8]>` 제로카피 재생(`ArcBytes`), 하위 폴더 오디오 인덱스 1회 구축
 - `src/render/`: `mod.rs`(`ScrollFrameCache` 누적 스크롤 조회), `bga.rs`, `canvas.rs`, `font.rs`, `hud.rs`, `procedural.rs`, `standby.rs`
-- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(14), `render_snapshot_test.rs`(4)
+- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(15), `render_snapshot_test.rs`(4)
 
 ## 5. 해결된 이슈 및 남은 주의사항
 
+- **해결됨 (2026-12-24 감사):**
+  - `src/bms/parser/mod.rs`: 3자리 `#WAV`/`#BMP` 정의 감지를 분리(`has_len3_wav` / `has_len3_bmp`)해, 3자리 `#BMP`만 있는 차트에서 짝수 길이 BGA 채널(`04`/`06`/`07`)이 2자리로 오파싱되거나 2자리 `#WAV` 노트 채널이 3자리로 오인되는 버그 수정(반대 경우도 차단).
+  - `src/bms/parser/compensation.rs`: `bmp_table` 자동 BGA 영상 탐색 시 키 ID 정렬을 적용해 결정론적 선택 보장.
+  - `tests/test_vectors_extended.rs`: `test_len3_wav_and_bmp_scoped_separately` 회귀 테스트 추가.
 - **해결됨 (2026-12-20 감사):**
   - `src/bms/encoding.rs`: UTF-16/UTF-32 BOM 디코드의 `unsafe from_raw_parts` 정렬 UB 제거(`as_chunks`), UTF-8 BOM 손상 바이트 손실 폴백.
   - `src/bms/preprocessor.rs`: 중첩 `#RANDOM`/`#IF`/`#ENDIF` 스택 분리, `#ELSEIF`의 `None == None` 오매칭 차단.
@@ -69,7 +73,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **36개**: `test_vectors` 18 + `test_vectors_extended` 14 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **37개**: `test_vectors` 18 + `test_vectors_extended` 15 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 

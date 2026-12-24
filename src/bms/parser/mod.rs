@@ -13,9 +13,10 @@ use std::collections::{HashMap, HashSet};
 pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<ParsedBms, &'static str> {
     let mut header = BmsHeader::default();
 
-    // First pass: detect #BASE 62 and whether 3-digit index mode is present
+    // First pass: detect #BASE 62 and whether 3-digit #WAV/#BMP index mode is present
     let mut declared_base62 = false;
-    let mut has_len3_index = false;
+    let mut has_len3_wav = false;
+    let mut has_len3_bmp = false;
     let mut appeared_channels = HashSet::new();
 
     for line in text.lines() {
@@ -30,7 +31,11 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                 let rest = &trimmed[4..];
                 let idx: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
                 if idx.len() == 3 {
-                    has_len3_index = true;
+                    if upper.starts_with("#WAV") {
+                        has_len3_wav = true;
+                    } else {
+                        has_len3_bmp = true;
+                    }
                 }
             }
             // Check data line channels
@@ -123,15 +128,18 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                         continue;
                     }
 
-                    // Determine slot width: 2 or 3
-                    let is_len3_eligible_channel = ch_num == 1 || {
+                    // Determine slot width: 2 or 3 (match #WAV/#BMP definition kind separately to prevent misdetection)
+                    let is_len3_wav_channel = ch_num == 1 || {
                         let a = ch_num / 10;
                         matches!(a, 1 | 2 | 5 | 6)
                     };
+                    let is_len3_bmp_channel = matches!(ch_num, 4 | 6 | 7);
+                    let has_matching_len3 = (is_len3_wav_channel && has_len3_wav)
+                        || (is_len3_bmp_channel && has_len3_bmp);
+                    let has_any_len3 = has_len3_wav || has_len3_bmp;
 
-                    let slot_width = if has_len3_index
-                        && valid_data.len() % 3 == 0
-                        && (valid_data.len() % 2 != 0 || is_len3_eligible_channel)
+                    let slot_width = if valid_data.len() % 3 == 0
+                        && (has_matching_len3 || (has_any_len3 && valid_data.len() % 2 != 0))
                     {
                         3
                     } else {

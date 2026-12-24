@@ -399,3 +399,54 @@ fn test_scroll_distance_across_bpm_and_stop() {
     // Past target at 1500 while now=2500 (still 120bpm) => -120
     assert_eq!(d_past, -120);
 }
+
+#[test]
+fn test_len3_wav_and_bmp_scoped_separately() {
+    // 3-digit #BMP must parse even-length BGA channel 04 as 3-digit slots without corrupting 2-digit WAV notes
+    let bms_bmp3_wav2 = "\
+#BPM 120
+#WAV01 kick.wav
+#WAV02 snare.wav
+#WAV03 hat.wav
+#BMP001 bg.png
+#00004:001000
+#00111:010203
+";
+    let parsed1 = parse_bms(bms_bmp3_wav2, "bms", true).unwrap();
+    let bga_ids: Vec<_> = parsed1
+        .events
+        .iter()
+        .filter_map(|e| e.bga_base.as_deref())
+        .collect();
+    assert_eq!(bga_ids, vec!["001"]);
+    let note_ids1: Vec<_> = parsed1
+        .events
+        .iter()
+        .flat_map(|e| e.lane_objects.iter().map(|o| o.wav_id.as_str()))
+        .collect();
+    assert_eq!(note_ids1, vec!["01", "02", "03"]);
+
+    // 3-digit #WAV must NOT turn an even-length 2-digit BGA channel 04 into 3-digit slots
+    let bms_wav3_bmp2 = "\
+#BPM 120
+#WAV001 kick.wav
+#BMP01 a.png
+#BMP02 b.png
+#BMP03 c.png
+#00004:010203
+#00111:001000
+";
+    let parsed2 = parse_bms(bms_wav3_bmp2, "bms", true).unwrap();
+    let bga_ids2: Vec<_> = parsed2
+        .events
+        .iter()
+        .filter_map(|e| e.bga_base.as_deref())
+        .collect();
+    assert_eq!(bga_ids2, vec!["01", "02", "03"]);
+    let note_ids2: Vec<_> = parsed2
+        .events
+        .iter()
+        .flat_map(|e| e.lane_objects.iter().map(|o| o.wav_id.as_str()))
+        .collect();
+    assert_eq!(note_ids2, vec!["001"]);
+}
