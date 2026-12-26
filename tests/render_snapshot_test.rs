@@ -3,16 +3,24 @@ use bms_player::render::canvas::{CANVAS_WIDTH, CANVAS_HEIGHT, Color};
 use bms_player::bms::style::PlayStyle;
 use bms_player::scroll::ScrollCalculator;
 use bms_player::judge::{JudgeState, JudgeWindows, JudgeGrade, TimingIndicator};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+fn snapshot_path(file_name: &str) -> PathBuf {
+    let dir = std::env::var_os("CARGO_TARGET_TMPDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("bms_player_snapshots"));
+    std::fs::create_dir_all(&dir).expect("Failed to create snapshot directory");
+    dir.join(file_name)
+}
 
 #[test]
 fn generate_standby_screen_snapshot() {
     let mut visual = VisualRenderer::new();
     visual.render_standby_screen();
 
-    let output_path = Path::new("target/standby_snapshot.png");
+    let output_path = snapshot_path("standby_snapshot.png");
     image::save_buffer(
-        output_path,
+        &output_path,
         &visual.canvas.buffer,
         CANVAS_WIDTH as u32,
         CANVAS_HEIGHT as u32,
@@ -61,9 +69,9 @@ fn generate_playing_screen_snapshot() {
         145.0,
     );
 
-    let output_path = Path::new("target/playing_snapshot.png");
+    let output_path = snapshot_path("playing_snapshot.png");
     image::save_buffer(
-        output_path,
+        &output_path,
         &visual.canvas.buffer,
         CANVAS_WIDTH as u32,
         CANVAS_HEIGHT as u32,
@@ -123,9 +131,9 @@ fn test_14key_chart_renders_only_1p_snapshot() {
         }
     }
 
-    let output_path = Path::new("target/playing_14key_as_1p_snapshot.png");
+    let output_path = snapshot_path("playing_14key_as_1p_snapshot.png");
     image::save_buffer(
-        output_path,
+        &output_path,
         buffer,
         CANVAS_WIDTH as u32,
         CANVAS_HEIGHT as u32,
