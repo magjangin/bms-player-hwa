@@ -80,6 +80,8 @@
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 
+> **쓰는 실행 파일은 `publish\bms-player.exe`에 둔다(Git 제외, 2026-12-26):** `target`은 디스크를 정리할 때 통째로 지워져 EXE까지 두 번 사라졌다. 새로 빌드하면 `target\release`의 EXE를 `publish`로 복사한다.
+
 ## 7. 다음 작업자에게
 
 - 작업 전 `README.md`, `계획문서.md`, 본 문서를 먼저 확인한다.
