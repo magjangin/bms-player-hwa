@@ -1,17 +1,73 @@
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+
+fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Option<Output> {
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take();
+    let mut stderr = child.stderr.take();
+    let out_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stdout {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut r) = stderr {
+            let _ = r.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = out_thread.join();
+                let _ = err_thread.join();
+                return None;
+            }
+        }
+    };
+
+    Some(Output {
+        status,
+        stdout: out_thread.join().unwrap_or_default(),
+        stderr: err_thread.join().unwrap_or_default(),
+    })
+}
 
 fn find_tool(candidates: &[&str]) -> Option<String> {
     for &exe in candidates {
         if Path::new(exe).is_file() {
             return Some(exe.to_string());
         }
-        if let Ok(output) = Command::new(exe).arg("-version").output() {
+        let mut cmd = Command::new(exe);
+        cmd.arg("-version");
+        if let Some(output) = run_with_timeout(cmd, Duration::from_secs(5)) {
             if output.status.success() {
                 return Some(exe.to_string());
             }
@@ -148,7 +204,11 @@ impl BgaPlayer {
             }
         };
 
-        let start_sec = (start_offset_ms / 1000.0).max(0.0);
+        let start_sec = if start_offset_ms.is_finite() {
+            (start_offset_ms / 1000.0).max(0.0)
+        } else {
+            0.0
+        };
         let start_sec_str = format!("{:.3}", start_sec);
 
         // Run ffmpeg process: scale=480:480 with letterbox, raw RGBA to stdout
@@ -281,15 +341,14 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
 
     // 1. Try ffprobe (fastest and most accurate for all video/audio formats)
     if let Some(exe) = resolve_ffprobe() {
-        if let Ok(output) = Command::new(exe)
-            .args([
-                "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-            ])
-            .arg(path)
-            .output()
-        {
+        let mut cmd = Command::new(exe);
+        cmd.args([
+            "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(path);
+        if let Some(output) = run_with_timeout(cmd, PROBE_TIMEOUT) {
             if output.status.success() {
                 let s = String::from_utf8_lossy(&output.stdout);
                 if let Ok(sec) = s.trim().parse::<f64>() {
@@ -303,11 +362,9 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
 
     // 2. Fallback: try ffmpeg -i <path> (parses "Duration: HH:MM:SS.ss")
     if let Some(exe) = resolve_ffmpeg() {
-        if let Ok(output) = Command::new(exe)
-            .arg("-i")
-            .arg(path)
-            .output()
-        {
+        let mut cmd = Command::new(exe);
+        cmd.arg("-i").arg(path);
+        if let Some(output) = run_with_timeout(cmd, PROBE_TIMEOUT) {
             let err_str = String::from_utf8_lossy(&output.stderr);
             if let Some(pos) = err_str.find("Duration: ") {
                 let rest = &err_str[pos + 10..];

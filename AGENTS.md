@@ -46,6 +46,9 @@
 
 ## 5. 해결된 이슈 및 남은 주의사항
 
+- **해결됨 (2026-12-26 감사):**
+  - `src/render/bga.rs`: `find_tool`(5초)·`query_media_duration_ms`(10초) 외부 프로세스(`ffmpeg`/`ffprobe`) 호출에 타임아웃(`run_with_timeout`, 초과 시 `kill`+`wait`) 추가, `load_video`의 `start_offset_ms` 비유한수(`NaN`/`Inf`) 가드 추가.
+  - `src/render/font.rs`: `draw_ascii_fallback` 숫자 분기의 `unwrap()` 제거.
 - **해결됨 (2026-12-24 감사):**
   - `src/bms/parser/mod.rs`: 3자리 `#WAV`/`#BMP` 정의 감지를 분리(`has_len3_wav` / `has_len3_bmp`)해, 3자리 `#BMP`만 있는 차트에서 짝수 길이 BGA 채널(`04`/`06`/`07`)이 2자리로 오파싱되거나 2자리 `#WAV` 노트 채널이 3자리로 오인되는 버그 수정(반대 경우도 차단).
   - `src/bms/parser/compensation.rs`: `bmp_table` 자동 BGA 영상 탐색 시 키 ID 정렬을 적용해 결정론적 선택 보장.

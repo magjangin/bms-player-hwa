@@ -280,8 +280,9 @@ impl FontRenderer {
         for ch in text.chars() {
             match ch {
                 '0'..='9' => {
-                    let d = ch.to_digit(10).unwrap() as usize;
-                    Self::draw_5x7_glyph(canvas, cur_x, y, d, color, scale);
+                    if let Some(d) = ch.to_digit(10) {
+                        Self::draw_5x7_glyph(canvas, cur_x, y, d as usize, color, scale);
+                    }
                 }
                 ':' => {
                     canvas.fill_rect(cur_x + 2 * scale, y + scale, scale, scale, color);
