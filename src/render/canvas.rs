@@ -3,7 +3,7 @@
 pub const CANVAS_WIDTH: usize = 1280;
 pub const CANVAS_HEIGHT: usize = 720;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Color {
     pub r: u8,
     pub g: u8,
@@ -34,7 +34,7 @@ impl Color {
     }
 
     pub fn lerp(self, other: Self, t: f32) -> Self {
-        let t = t.clamp(0.0, 1.0);
+        let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
         let r = (self.r as f32 + (other.r as f32 - self.r as f32) * t) as u8;
         let g = (self.g as f32 + (other.g as f32 - self.g as f32) * t) as u8;
         let b = (self.b as f32 + (other.b as f32 - self.b as f32) * t) as u8;
@@ -51,10 +51,14 @@ pub struct Canvas {
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Self {
+        let len = width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(4))
+            .expect("Canvas dimensions overflow usize");
         Self {
             width,
             height,
-            buffer: vec![0; width * height * 4],
+            buffer: vec![0; len],
         }
     }
 
@@ -125,8 +129,8 @@ impl Canvas {
         }
         let x0 = x.max(0);
         let y0 = y.max(0);
-        let x1 = (x + w).min(self.width as i32);
-        let y1 = (y + h).min(self.height as i32);
+        let x1 = x.saturating_add(w).min(self.width as i32);
+        let y1 = y.saturating_add(h).min(self.height as i32);
 
         if color.a == 255 {
             for py in y0..y1 {
@@ -156,10 +160,12 @@ impl Canvas {
         if src_data.len() < required {
             return;
         }
+        let src_w_i32 = i32::try_from(src_w).unwrap_or(i32::MAX);
+        let src_h_i32 = i32::try_from(src_h).unwrap_or(i32::MAX);
         let x0 = dest_x.max(0);
         let y0 = dest_y.max(0);
-        let x1 = (dest_x + src_w as i32).min(self.width as i32);
-        let y1 = (dest_y + src_h as i32).min(self.height as i32);
+        let x1 = dest_x.saturating_add(src_w_i32).min(self.width as i32);
+        let y1 = dest_y.saturating_add(src_h_i32).min(self.height as i32);
 
         if x0 >= x1 || y0 >= y1 {
             return;
@@ -184,8 +190,8 @@ impl Canvas {
         }
         let x0 = x.max(0);
         let y0 = y.max(0);
-        let x1 = (x + w).min(self.width as i32);
-        let y1 = (y + h).min(self.height as i32);
+        let x1 = x.saturating_add(w).min(self.width as i32);
+        let y1 = y.saturating_add(h).min(self.height as i32);
 
         for py in y0..y1 {
             for px in x0..x1 {
@@ -236,16 +242,16 @@ impl Canvas {
             return;
         }
 
-        let x0 = (cx - radius).max(0);
-        let y0 = (cy - radius).max(0);
-        let x1 = (cx + radius).min(self.width as i32);
-        let y1 = (cy + radius).min(self.height as i32);
+        let x0 = cx.saturating_sub(radius).max(0);
+        let y0 = cy.saturating_sub(radius).max(0);
+        let x1 = cx.saturating_add(radius).min(self.width as i32);
+        let y1 = cy.saturating_add(radius).min(self.height as i32);
 
         for py in y0..=y1 {
-            let dy = py - cy;
+            let dy = (py - cy) as i64;
             for px in x0..=x1 {
-                let dx = px - cx;
-                let dist = ((dx * dx + dy * dy) as f32).sqrt();
+                let dx = (px - cx) as i64;
+                let dist = ((dx * dx + dy * dy) as f64).sqrt() as f32;
                 if dist <= r_f {
                     let t = dist / r_f;
                     let c = center_color.lerp(edge_color, t);

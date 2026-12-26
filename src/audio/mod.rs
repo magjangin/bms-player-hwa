@@ -1,11 +1,17 @@
 // Audio manager with multi-format fallback and polyphonic playback using rodio
 
+use crate::bms::is_safe_relative_asset_path;
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// 단일 오디오 샘플 메모리 상한 (256 MiB): 손상/거대 파일로 인한 OOM 방지
+const MAX_SAMPLE_BYTES: u64 = 256 * 1024 * 1024;
+/// 하위 디렉터리 재귀 탐색 최대 깊이 (심볼릭 링크/순환 정션 방지)
+const MAX_SEARCH_DEPTH: usize = 16;
 
 struct ArcBytes(Arc<[u8]>);
 
@@ -20,6 +26,8 @@ pub struct AudioEngine {
     stream_handle: Option<OutputStreamHandle>,
     // Cached raw audio file bytes: wav_id -> Arc<[u8]> (shared zero-copy across hits)
     sample_data: HashMap<String, Arc<[u8]>>,
+    // Resolved sample paths: wav_id -> PathBuf (avoids repeated recursive scans)
+    sample_paths: HashMap<String, PathBuf>,
     // Active sinks for looping or stop management
     active_sinks: Vec<Sink>,
     bgm_sinks: Vec<Sink>,
@@ -43,6 +51,7 @@ impl AudioEngine {
             _stream: stream,
             stream_handle,
             sample_data: HashMap::new(),
+            sample_paths: HashMap::new(),
             active_sinks: Vec::new(),
             bgm_sinks: Vec::new(),
             master_vol: 0.5,
@@ -52,12 +61,21 @@ impl AudioEngine {
         }
     }
 
+    /// 이미 로드된 음원의 실제 파일 경로를 반환한다.
+    pub fn sample_path(&self, wav_id: &str) -> Option<&Path> {
+        self.sample_paths.get(wav_id).map(|p| p.as_path())
+    }
+
     /// Load and cache sound samples (indexes subdirectories once on first miss)
     pub fn load_samples(&mut self, base_dir: &Path, wav_table: &HashMap<String, String>) {
         let exts = [".wav", ".ogg", ".flac", ".mp3"];
         let mut dir_index: Option<HashMap<String, PathBuf>> = None;
 
         for (id, filename) in wav_table {
+            if !is_safe_relative_asset_path(filename) {
+                eprintln!("[Audio] Skipping unsafe sample path for #{}: {:?}", id, filename);
+                continue;
+            }
             let direct_path = base_dir.join(filename);
             let found = if direct_path.is_file() {
                 Some(direct_path)
@@ -69,7 +87,7 @@ impl AudioEngine {
                 alt.or_else(|| {
                     let index = dir_index.get_or_insert_with(|| {
                         let mut map = HashMap::new();
-                        Self::build_audio_index(base_dir, &exts, &mut map);
+                        Self::build_audio_index(base_dir, &exts, &mut map, 0);
                         map
                     });
                     index.get(&stem.to_ascii_lowercase()).cloned()
@@ -79,9 +97,23 @@ impl AudioEngine {
             };
 
             if let Some(path) = found {
-                if let Ok(mut f) = File::open(&path) {
+                if let Ok(f) = File::open(&path) {
+                    if let Ok(meta) = f.metadata() {
+                        if meta.len() > MAX_SAMPLE_BYTES {
+                            eprintln!(
+                                "[Audio] Skipping oversized sample {:?} ({} bytes > limit {})",
+                                path,
+                                meta.len(),
+                                MAX_SAMPLE_BYTES
+                            );
+                            continue;
+                        }
+                    }
                     let mut buf = Vec::new();
-                    if f.read_to_end(&mut buf).is_ok() {
+                    if f.take(MAX_SAMPLE_BYTES.saturating_add(1)).read_to_end(&mut buf).is_ok()
+                        && (buf.len() as u64) <= MAX_SAMPLE_BYTES
+                    {
+                        self.sample_paths.insert(id.clone(), path);
                         self.sample_data.insert(id.clone(), Arc::from(buf));
                     }
                 }
@@ -89,14 +121,23 @@ impl AudioEngine {
         }
     }
 
-    fn build_audio_index(dir: &Path, exts: &[&str], map: &mut HashMap<String, PathBuf>) {
+    fn build_audio_index(dir: &Path, exts: &[&str], map: &mut HashMap<String, PathBuf>, depth: usize) {
+        if depth > MAX_SEARCH_DEPTH {
+            return;
+        }
         let entries = match std::fs::read_dir(dir) {
             Ok(e) => e,
             Err(_) => return,
         };
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path.is_file() {
+            if ft.is_file() {
                 if let (Some(f_stem), Some(f_ext)) = (
                     path.file_stem().and_then(|s| s.to_str()),
                     path.extension().and_then(|s| s.to_str()),
@@ -106,14 +147,17 @@ impl AudioEngine {
                         map.entry(f_stem.to_ascii_lowercase()).or_insert(path);
                     }
                 }
-            } else if path.is_dir() {
-                Self::build_audio_index(&path, exts, map);
+            } else if ft.is_dir() {
+                Self::build_audio_index(&path, exts, map, depth + 1);
             }
         }
     }
 
     /// Find sound file with case insensitivity, extension fallback, and recursive subfolder search
     pub fn find_sound_file(base_dir: &Path, filename: &str, exts: &[&str]) -> Option<PathBuf> {
+        if !is_safe_relative_asset_path(filename) {
+            return None;
+        }
         let direct_path = base_dir.join(filename);
         if direct_path.is_file() {
             return Some(direct_path);
@@ -129,16 +173,25 @@ impl AudioEngine {
         }
 
         // Recursive search in subdirectories
-        Self::recursive_find(base_dir, stem, exts)
+        Self::recursive_find(base_dir, stem, exts, 0)
     }
 
-    fn recursive_find(dir: &Path, stem: &str, exts: &[&str]) -> Option<PathBuf> {
+    fn recursive_find(dir: &Path, stem: &str, exts: &[&str], depth: usize) -> Option<PathBuf> {
+        if depth > MAX_SEARCH_DEPTH {
+            return None;
+        }
         let entries = std::fs::read_dir(dir).ok()?;
         let stem_lower = stem.to_ascii_lowercase();
 
         for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else {
+                continue;
+            };
+            if ft.is_symlink() {
+                continue;
+            }
             let path = entry.path();
-            if path.is_file() {
+            if ft.is_file() {
                 if let Some(f_stem) = path.file_stem().and_then(|s| s.to_str()) {
                     if f_stem.to_ascii_lowercase() == stem_lower {
                         if let Some(f_ext) = path.extension().and_then(|s| s.to_str()) {
@@ -149,8 +202,8 @@ impl AudioEngine {
                         }
                     }
                 }
-            } else if path.is_dir() {
-                if let Some(found) = Self::recursive_find(&path, stem, exts) {
+            } else if ft.is_dir() {
+                if let Some(found) = Self::recursive_find(&path, stem, exts, depth + 1) {
                     return Some(found);
                 }
             }
@@ -166,6 +219,12 @@ impl AudioEngine {
 
     pub fn play_bgm(&mut self, wav_id: &str) {
         let vol = self.master_vol * self.bgm_vol;
+        let safe_vol = if vol.is_finite() { vol.clamp(0.0, 2.0) } else { 0.0 };
+        let safe_speed = if self.playback_speed.is_finite() {
+            self.playback_speed.clamp(0.05, 8.0)
+        } else {
+            1.0
+        };
         let handle = match &self.stream_handle {
             Some(h) => h,
             None => return,
@@ -175,8 +234,8 @@ impl AudioEngine {
             let cursor = Cursor::new(ArcBytes(Arc::clone(data)));
             if let Ok(source) = Decoder::new(cursor) {
                 if let Ok(sink) = Sink::try_new(handle) {
-                    sink.set_volume(vol);
-                    sink.set_speed(self.playback_speed);
+                    sink.set_volume(safe_vol);
+                    sink.set_speed(safe_speed);
                     sink.append(source);
                     self.bgm_sinks.push(sink);
                 }
@@ -190,6 +249,12 @@ impl AudioEngine {
     }
 
     fn play_sound(&mut self, wav_id: &str, volume: f32) {
+        let safe_vol = if volume.is_finite() { volume.clamp(0.0, 2.0) } else { 0.0 };
+        let safe_speed = if self.playback_speed.is_finite() {
+            self.playback_speed.clamp(0.05, 8.0)
+        } else {
+            1.0
+        };
         let handle = match &self.stream_handle {
             Some(h) => h,
             None => return,
@@ -199,8 +264,8 @@ impl AudioEngine {
             let cursor = Cursor::new(ArcBytes(Arc::clone(data)));
             if let Ok(source) = Decoder::new(cursor) {
                 if let Ok(sink) = Sink::try_new(handle) {
-                    sink.set_volume(volume);
-                    sink.set_speed(self.playback_speed);
+                    sink.set_volume(safe_vol);
+                    sink.set_speed(safe_speed);
                     sink.append(source);
                     sink.detach();
                 }

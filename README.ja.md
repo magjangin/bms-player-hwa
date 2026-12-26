@@ -66,12 +66,12 @@
 
 ## 🧪 テスト
 
-`cargo test` は合計 **36 個**のテストを実行し、すべて合格します。
+`cargo test` は合計 **40 個**のテストを実行し、すべて合格します。
 
 | ファイル | 個数 | 内容 |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | 仕様検証ベクター T1～T7、T9～T13、T17、T19～T23 |
-| `tests/test_vectors_extended.rs` | 14 | 拡張検証ベクター T8、T14～T16、T18、T24（2 つ）+ BGM/BGA 補正 + 1P 専用固定 + エンコーディング/前処理/ヘッダー/レーンオプション/スクロール回帰テスト 5 つ |
+| `tests/test_vectors_extended.rs` | 18 | 拡張検証ベクター T8、T14～T16、T18、T24（2 つ）+ BGM/BGA 補正 + 1P 専用固定 + エンコーディング/前処理/ヘッダー/レーンオプション/スクロール/3桁インデックス分離/UTF-8ヘッダー/パス安全性/非有限数・オーバーフロー回帰テスト 9 つ |
 | `tests/render_snapshot_test.rs` | 4 | 待機/プレイ画面のスナップショット PNG の生成（`target/`）、14 キー譜面が 1P レーンだけを描画するか、BGA の再生状態 |
 
 ### 仕様検証ベクター（`tests/test_vectors.rs`、`tests/test_vectors_extended.rs`）
@@ -137,7 +137,7 @@
 
 ### ビルドとテスト
 ```powershell
-cargo test            # 36 個のテストを実行（すべて合格）
+cargo test            # 40 個のテストを実行（すべて合格）
 cargo build --release # 最適化されたリリースバイナリを生成
 ```
 

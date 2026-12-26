@@ -1,6 +1,6 @@
 # bms player — 인수인계 문서 (AGENTS.md)
 
-> 최종 갱신일 2026-12-24. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
+> 최종 갱신일 2026-12-26. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
 
 ## 0. 프로젝트 개요
 
@@ -42,11 +42,17 @@
 - `src/timing/mod.rs`, `src/scroll/mod.rs`, `src/judge/mod.rs`, `src/input/mod.rs`, `src/options/mod.rs`
 - `src/audio/mod.rs`: `Arc<[u8]>` 제로카피 재생(`ArcBytes`), 하위 폴더 오디오 인덱스 1회 구축
 - `src/render/`: `mod.rs`(`ScrollFrameCache` 누적 스크롤 조회), `bga.rs`, `canvas.rs`, `font.rs`, `hud.rs`, `procedural.rs`, `standby.rs`
-- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(15), `render_snapshot_test.rs`(4)
+- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(18), `render_snapshot_test.rs`(4)
 
 ## 5. 해결된 이슈 및 남은 주의사항
 
 - **해결됨 (2026-12-26 감사):**
+  - `src/bms/parser/mod.rs`: 헤더 파싱 시 선행 공백 제거 후 `cmd_raw.len()` 기준으로 슬라이싱해 UTF-8 문자 경계 패닉 및 오프셋 오차 수정, 1패스 `#WAV`/`#BMP` 3자리 감지 `String` 힙 할당 제거, 데이터 라인 채널 `bytes[4..6]` ASCII 숫자 검증 추가.
+  - `src/bms/mod.rs`, `src/audio/mod.rs`, `src/main.rs`: `is_safe_relative_asset_path` 추가(Windows 예약 장치명 `CON`/`PRN`/`AUX`/`NUL`/`CONIN$`/`CONOUT$`/`COM1..9`/`LPT1..9`, 끝 점/공백, `..`, 절대경로, NUL 차단). 오디오 로딩 256 MiB 상한, 디렉터리 탐색 깊이 상한(16)·심볼릭 링크 스킵, `AudioEngine::sample_path` 캐싱으로 BGM 길이 조회 시 중복 디스크 스캔 제거, 볼륨/재생속도 비유한수 가드.
+  - `src/render/bga.rs`: 정적 이미지 `image::Limits`(8192×8192, 128 MiB) OOM 방어, 비디오 프레임 버퍼 재사용 채널(`recycle_tx`/`recycle_rx`) 도입으로 30 fps 힙 할당 폭증 제거, `stop()` 시 채널 선(先) 닫기 및 `active_video_path` 정리, `ffmpeg`/`rodio` 길이 파싱 비유한수·음수 가드.
+  - `src/render/canvas.rs`: `Color` `Debug` derive 추가, `Color::lerp` `NaN` 가드, `Canvas::new` `checked_mul`, `fill_rect`/`fill_rect_additive`/`blit_rgba`/`draw_circle_additive` `saturating_*` 및 `i64` 거리 계산으로 정수 오버플로우 차단.
+  - `src/render/font.rs`, `src/render/hud.rs`, `src/render/procedural.rs`, `src/render/mod.rs`, `src/scroll/mod.rs`, `src/timing/mod.rs`, `src/judge/mod.rs`: `size_pt`/`high_speed`/`note_timing_offset_ms`/`lift_pct`/`delta_ms`/`progress`/`age_ms`/`gauge`/`total`/`measure_lengths`/`s` 등 비유한수·경계 가드, `max_ex` `saturating_mul`, `explosions` 상한(256), `notes.get(start_idx)` 안전 접근.
+  - `tests/test_vectors_extended.rs`: UTF-8/선행 공백 헤더, `is_safe_relative_asset_path`, `Canvas`/수학 비유한수·오버플로우 회귀 테스트 3개 추가 (총 40개).
   - `src/render/bga.rs`: `find_tool`(5초)·`query_media_duration_ms`(10초) 외부 프로세스(`ffmpeg`/`ffprobe`) 호출에 타임아웃(`run_with_timeout`, 초과 시 `kill`+`wait`) 추가, `load_video`의 `start_offset_ms` 비유한수(`NaN`/`Inf`) 가드 추가.
   - `src/render/font.rs`: `draw_ascii_fallback` 숫자 분기의 `unwrap()` 제거.
 - **해결됨 (2026-12-24 감사):**
@@ -76,7 +82,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **37개**: `test_vectors` 18 + `test_vectors_extended` 15 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **40개**: `test_vectors` 18 + `test_vectors_extended` 18 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 

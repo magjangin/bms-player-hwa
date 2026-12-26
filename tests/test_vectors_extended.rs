@@ -450,3 +450,87 @@ fn test_len3_wav_and_bmp_scoped_separately() {
         .collect();
     assert_eq!(note_ids2, vec!["001"]);
 }
+
+#[test]
+fn test_header_leading_space_and_utf8_command_no_panic() {
+    // 선행 공백 헤더 및 멀티바이트 UTF-8 명령어에서 슬라이싱 패닉/오프셋 오류가 없어야 한다.
+    // 이중 공백 숫자 헤더(#BPM  150) 무시 규칙은 그대로 유지되어야 한다.
+    let bms_text = "\
+#   TITLE   HELLO
+#한글제목 테스트
+#BPM  150
+#BPM 140
+#00011:01
+";
+    let parsed = parse_bms(bms_text, "bms", true).unwrap();
+    assert_eq!(parsed.header.title, "HELLO");
+    assert_eq!(parsed.header.base_bpm, 140.0);
+}
+
+#[test]
+fn test_safe_relative_asset_path_guards_windows_reserved_and_traversal() {
+    use bms_player::bms::is_safe_relative_asset_path;
+
+    // 안전한 상대 경로
+    assert!(is_safe_relative_asset_path("kick.wav"));
+    assert!(is_safe_relative_asset_path("sub/kick_01.ogg"));
+    assert!(is_safe_relative_asset_path("keys\\01.flac"));
+    assert!(is_safe_relative_asset_path("./bgm.mp3"));
+    assert!(is_safe_relative_asset_path("console.wav"));
+
+    // 거부되어야 할 위험 경로
+    assert!(!is_safe_relative_asset_path(""));
+    assert!(!is_safe_relative_asset_path("CON"));
+    assert!(!is_safe_relative_asset_path("con.wav"));
+    assert!(!is_safe_relative_asset_path("PRN.ogg"));
+    assert!(!is_safe_relative_asset_path("AUX"));
+    assert!(!is_safe_relative_asset_path("NUL.mp4"));
+    assert!(!is_safe_relative_asset_path("CONIN$"));
+    assert!(!is_safe_relative_asset_path("CONOUT$.wav"));
+    assert!(!is_safe_relative_asset_path("COM1.wav"));
+    assert!(!is_safe_relative_asset_path("LPT9.png"));
+    assert!(!is_safe_relative_asset_path("../secret.wav"));
+    assert!(!is_safe_relative_asset_path("sub/../../secret.wav"));
+    assert!(!is_safe_relative_asset_path("C:\\Windows\\System32\\cmd.exe"));
+    assert!(!is_safe_relative_asset_path("/etc/passwd"));
+    assert!(!is_safe_relative_asset_path("\\\\server\\share\\a.wav"));
+    assert!(!is_safe_relative_asset_path("kick.wav."));
+    assert!(!is_safe_relative_asset_path("kick.wav "));
+    assert!(!is_safe_relative_asset_path("dir /kick.wav"));
+    assert!(!is_safe_relative_asset_path("a\0b.wav"));
+}
+
+#[test]
+fn test_canvas_and_math_non_finite_and_overflow_guards() {
+    use bms_player::judge::{JudgeState, JudgeWindows};
+    use bms_player::render::canvas::{Canvas, Color};
+
+    let c1 = Color::rgb(10, 20, 30);
+    let c2 = Color::rgb(200, 210, 220);
+    assert_eq!(c1.lerp(c2, f32::NAN), c1);
+    assert_eq!(c1.lerp(c2, f32::INFINITY), c1);
+    assert_eq!(c1.lerp(c2, f32::NEG_INFINITY), c1);
+
+    let mut canvas = Canvas::new(16, 16);
+    // i32::MAX 경계 연산 오버플로우 없이 안전하게 클리핑되어야 한다.
+    canvas.fill_rect(10, 10, i32::MAX, i32::MAX, c2);
+    canvas.fill_rect_additive(10, 10, i32::MAX, i32::MAX, Color::rgba(5, 5, 5, 255));
+    canvas.blit_rgba(10, 10, usize::MAX, 4, &[0u8; 16]);
+    canvas.draw_circle_additive(i32::MAX, i32::MIN, 5, c1, c2);
+
+    let stats = BpmStats {
+        main_bpm_time: f64::INFINITY,
+        ..BpmStats::default()
+    };
+    let calc = ScrollCalculator {
+        high_speed: f64::NAN,
+        lock_mode: SpeedLockMode::MainTime,
+        ..Default::default()
+    };
+    assert_eq!(calc.compute_distance(f64::NAN, 0.0, &[], 120.0, &stats, None), 0);
+    assert_eq!(calc.compute_distance(1000.0, f64::INFINITY, &[], 120.0, &stats, None), 0);
+    assert!(calc.lock_mode.factor(&stats).is_finite());
+
+    let judge = JudgeState::new(JudgeWindows::from_rank(2), f64::NAN, 10, 0, true);
+    assert!(judge.total.is_finite() && judge.total >= 0.0);
+}

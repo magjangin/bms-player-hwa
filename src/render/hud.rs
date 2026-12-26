@@ -50,7 +50,8 @@ impl VisualRenderer {
             PlayStyle::Style9ButtonStandard | PlayStyle::Style9ButtonBme => "9버튼 모드",
         };
         self.font.draw_text(&mut self.canvas, info_x + 16, py, style_name, Color::from_hex(0xFFB347), 13.0);
-        let bpm_str = format!("BPM {:>3.0}", current_bpm);
+        let safe_bpm = if current_bpm.is_finite() { current_bpm } else { 0.0 };
+        let bpm_str = format!("BPM {:>3.0}", safe_bpm);
         self.font.draw_text(&mut self.canvas, info_x + 130, py, &bpm_str, Color::from_hex(0xFFEFD0), 13.0);
         py += 24;
 
@@ -70,14 +71,15 @@ impl VisualRenderer {
         self.font.draw_text(&mut self.canvas, info_x + 120, py, &progress_str, Color::from_hex(0x8FD3FF), 12.0);
         py += 18;
         self.font.draw_digital_counter(&mut self.canvas, info_x + 16, py, judge_state.ex_score, 5, 20.0, Color::from_hex(0xFFEFD0));
-        let max_ex = judge_state.n * 2;
+        let max_ex = judge_state.n.saturating_mul(2);
         let ex_max_str = format!("/ {:05}", max_ex);
         self.font.draw_text(&mut self.canvas, info_x + 105, py + 4, &ex_max_str, Color::from_hex(0x9A93B8), 13.0);
         py += 30;
 
         // Rate
         let rate = if max_ex > 0 {
-            (judge_state.ex_score as f64 / max_ex as f64) * 100.0
+            let r = (judge_state.ex_score as f64 / max_ex as f64) * 100.0;
+            if r.is_finite() { r.clamp(0.0, 100.0) } else { 0.0 }
         } else {
             0.0
         };
@@ -88,7 +90,7 @@ impl VisualRenderer {
         // Rate horizontal bar
         let bar_w = info_w - 32;
         self.canvas.fill_rect(info_x + 16, py, bar_w, 4, Color::from_hex(0x1B1730));
-        let filled_bar = ((rate / 100.0) * bar_w as f64) as i32;
+        let filled_bar = ((rate / 100.0) * bar_w as f64).clamp(0.0, bar_w as f64) as i32;
         self.canvas.fill_rect(info_x + 16, py, filled_bar, 4, Color::from_hex(0xFFB347));
         py += 24;
 
@@ -160,8 +162,8 @@ impl VisualRenderer {
         self.canvas.draw_rect_outline(bga_x + 2, bga_y + 2, bga_size - 4, bga_size - 4, Color::from_hex(0x1C1932));
 
         // Miss BGA red pulse on miss
-        if judge_state.miss_bga_timer_ms > 0.0 {
-            let miss_alpha = ((judge_state.miss_bga_timer_ms / 500.0) * 80.0) as u8;
+        if judge_state.miss_bga_timer_ms.is_finite() && judge_state.miss_bga_timer_ms > 0.0 {
+            let miss_alpha = ((judge_state.miss_bga_timer_ms / 500.0) * 80.0).clamp(0.0, 255.0) as u8;
             self.canvas.fill_rect_additive(
                 bga_x,
                 bga_y,

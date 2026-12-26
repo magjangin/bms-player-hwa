@@ -66,12 +66,12 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 ## 🧪 Tests
 
-`cargo test` runs a total of **36** tests, and all of them pass.
+`cargo test` runs a total of **40** tests, and all of them pass.
 
 | File | Count | Contents |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | Specification test vectors T1–T7, T9–T13, T17, T19–T23 |
-| `tests/test_vectors_extended.rs` | 14 | Extended vectors T8, T14–T16, T18, T24 (2) + BGM/BGA correction + 1P-only enforcement + 5 regression tests (encoding/preprocessor/headers/lane option/scroll) |
+| `tests/test_vectors_extended.rs` | 18 | Extended vectors T8, T14–T16, T18, T24 (2) + BGM/BGA correction + 1P-only enforcement + 9 regression tests (encoding/preprocessor/headers/lane option/scroll/3-digit index scoping/UTF-8 header/asset path safety/non-finite & overflow guards) |
 | `tests/render_snapshot_test.rs` | 4 | Generates standby/play screen snapshot PNGs (`target/`), checks that a 14-key chart renders only the 1P lanes, and BGA playback state |
 
 ### Specification test vectors (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
@@ -137,7 +137,7 @@ The features below have been removed from the app's key input, options and scree
 
 ### Build and test
 ```powershell
-cargo test            # Run 36 tests (all pass)
+cargo test            # Run 40 tests (all pass)
 cargo build --release # Produce an optimized release binary
 ```
 

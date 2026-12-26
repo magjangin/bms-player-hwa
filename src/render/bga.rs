@@ -2,12 +2,14 @@ use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc::{sync_channel, Receiver, TryRecvError};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_BGA_IMAGE_DIM: u32 = 8192;
+const MAX_BGA_IMAGE_ALLOC: u64 = 128 * 1024 * 1024;
 
 fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Option<Output> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -99,6 +101,7 @@ pub struct BgaPlayer {
     has_image: bool,
     video_thread: Option<thread::JoinHandle<()>>,
     frame_rx: Option<Receiver<Vec<u8>>>,
+    recycle_tx: Option<SyncSender<Vec<u8>>>,
     video_child: Option<Arc<Mutex<Child>>>,
     active_video_path: Option<PathBuf>,
     is_video_streaming: bool,
@@ -112,6 +115,7 @@ impl BgaPlayer {
             has_image: false,
             video_thread: None,
             frame_rx: None,
+            recycle_tx: None,
             video_child: None,
             active_video_path: None,
             is_video_streaming: false,
@@ -125,7 +129,17 @@ impl BgaPlayer {
             return false;
         }
 
-        if let Ok(img) = image::open(path) {
+        let mut reader = match image::ImageReader::open(path).and_then(|r| r.with_guessed_format()) {
+            Ok(r) => r,
+            Err(_) => return false,
+        };
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_BGA_IMAGE_DIM);
+        limits.max_image_height = Some(MAX_BGA_IMAGE_DIM);
+        limits.max_alloc = Some(MAX_BGA_IMAGE_ALLOC);
+        reader.limits(limits);
+
+        if let Ok(img) = reader.decode() {
             let rgba = img.to_rgba8();
             self.rescale_to_buffer(&rgba, img.width(), img.height());
             self.has_image = true;
@@ -256,16 +270,27 @@ impl BgaPlayer {
         self.active_video_path = Some(video_path.to_path_buf());
 
         // Bounded channel prevents unbounded RAM growth if main thread stalls (e.g. modal file dialog)
+        // Recycle channel reuses decoded frame buffers to eliminate ~27 MB/s churn at 30 fps.
         let (tx, rx) = sync_channel::<Vec<u8>>(3);
+        let (recycle_tx, recycle_rx) = sync_channel::<Vec<u8>>(4);
         self.frame_rx = Some(rx);
+        self.recycle_tx = Some(recycle_tx);
 
         // Background frame reader thread
         self.video_thread = Some(thread::spawn(move || {
             let mut reader = stdout;
-            let mut buf = vec![0u8; FRAME_BYTES];
 
-            while reader.read_exact(&mut buf).is_ok() {
-                if tx.send(buf.clone()).is_err() {
+            loop {
+                let mut buf = recycle_rx
+                    .try_recv()
+                    .unwrap_or_else(|_| vec![0u8; FRAME_BYTES]);
+                if buf.len() != FRAME_BYTES {
+                    buf.resize(FRAME_BYTES, 0);
+                }
+                if reader.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                if tx.send(buf).is_err() {
                     break;
                 }
             }
@@ -280,11 +305,17 @@ impl BgaPlayer {
     /// Pulls the latest decoded video frame into current buffer
     pub fn update(&mut self) {
         if let Some(ref rx) = self.frame_rx {
-            let mut newest = None;
+            let mut newest: Option<Vec<u8>> = None;
             let mut disconnected = false;
             loop {
                 match rx.try_recv() {
-                    Ok(frame) => newest = Some(frame),
+                    Ok(frame) => {
+                        if let Some(prev) = newest.replace(frame) {
+                            if let Some(ref rtx) = self.recycle_tx {
+                                let _ = rtx.try_send(prev);
+                            }
+                        }
+                    }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         disconnected = true;
@@ -293,7 +324,10 @@ impl BgaPlayer {
                 }
             }
             if let Some(frame) = newest {
-                self.current_frame = frame;
+                let old = std::mem::replace(&mut self.current_frame, frame);
+                if let Some(ref rtx) = self.recycle_tx {
+                    let _ = rtx.try_send(old);
+                }
                 self.has_image = true;
             }
             if disconnected {
@@ -311,13 +345,16 @@ impl BgaPlayer {
     pub fn stop(&mut self) {
         self.is_video_streaming = false;
         self.video_eof = true;
+        self.active_video_path = None;
+        // 채널을 먼저 닫아 백그라운드 스레드가 tx.send()에서 대기 중이면 즉시 해제되게 한다.
+        self.frame_rx = None;
+        self.recycle_tx = None;
         if let Some(child_arc) = self.video_child.take() {
             if let Ok(mut child) = child_arc.lock() {
                 let _ = child.kill();
                 let _ = child.wait();
             }
         }
-        self.frame_rx = None;
         if let Some(handle) = self.video_thread.take() {
             let _ = handle.join();
         }
@@ -377,7 +414,7 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
                         parts[2].parse::<f64>(),
                     ) {
                         let total_sec = h * 3600.0 + m * 60.0 + s;
-                        if total_sec.is_finite() && total_sec > 0.0 {
+                        if h >= 0.0 && m >= 0.0 && s >= 0.0 && total_sec.is_finite() && total_sec > 0.0 {
                             return Some(total_sec * 1000.0);
                         }
                     }
@@ -391,7 +428,10 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
         if let Ok(decoder) = rodio::Decoder::new(BufReader::new(file)) {
             use rodio::Source;
             if let Some(dur) = decoder.total_duration() {
-                return Some(dur.as_secs_f64() * 1000.0);
+                let ms = dur.as_secs_f64() * 1000.0;
+                if ms.is_finite() && ms > 0.0 {
+                    return Some(ms);
+                }
             }
         }
     }

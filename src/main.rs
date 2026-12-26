@@ -3,6 +3,7 @@
 
 use bms_player::audio::AudioEngine;
 use bms_player::bms::encoding::decode_bms_bytes;
+use bms_player::bms::is_safe_relative_asset_path;
 use bms_player::bms::parser::{parse_bms, NoteKind, ParsedBms};
 use bms_player::bms::preprocessor::preprocess_bms;
 use bms_player::judge::{JudgeWindows, PlayEngine, PlayNote};
@@ -104,6 +105,9 @@ impl PlaySession {
             for ev in &parsed.events {
                 if let Some(ref bga_id) = ev.bga_base {
                     if let Some(fname) = parsed.header.bmp_table.get(bga_id) {
+                        if !is_safe_relative_asset_path(fname) {
+                            continue;
+                        }
                         let p = dir.join(fname);
                         if p.is_file() {
                             bga_file = Some(p);
@@ -140,20 +144,18 @@ impl PlaySession {
         }
 
         // Check BGM audio files duration (wait until BGM finishes)
-        if let Some(dir) = chart_dir {
-            // 같은 음원 ID가 수천 번 반복되므로 ID당 한 번만 ffprobe를 호출한다
+        if chart_dir.is_some() {
+            // 같은 음원 ID가 수천 번 반복되므로 ID당 한 번만 ffprobe를 호출하고,
+            // AudioEngine::load_samples가 이미 찾은 경로를 재사용해 중복 디스크 스캔을 방지한다.
             let mut seen_bgm_ids = std::collections::HashSet::new();
             for ev in &parsed.events {
                 for bgm_id in &ev.bgm_wavs {
                     if !seen_bgm_ids.insert(bgm_id) {
                         continue;
                     }
-                    if let Some(fname) = parsed.header.wav_table.get(bgm_id) {
-                        let exts = [".wav", ".ogg", ".flac", ".mp3"];
-                        if let Some(p) = AudioEngine::find_sound_file(dir, fname, &exts) {
-                            if let Some(dur) = bms_player::render::bga::query_media_duration_ms(&p) {
-                                total_duration_ms = total_duration_ms.max(dur);
-                            }
+                    if let Some(p) = audio.sample_path(bgm_id) {
+                        if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
+                            total_duration_ms = total_duration_ms.max(dur);
                         }
                     }
                 }
@@ -437,6 +439,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                         if !video_playing
                             && !bgm_playing
+                            && total_time.is_finite()
                             && total_time > 0.0
                             && sess.current_ms >= total_time + 1200.0
                         {

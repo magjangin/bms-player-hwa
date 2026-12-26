@@ -59,6 +59,9 @@ impl ProceduralTextures {
 
     /// Renders a procedurally generated note at (x, y) with width `w` and height 14
     pub fn draw_note(canvas: &mut Canvas, x: i32, y: i32, w: i32, base_color: Color) {
+        if w <= 0 {
+            return;
+        }
         let h = 14;
         for j in 0..h {
             let t = j as f32 / (h - 1) as f32;
@@ -187,9 +190,10 @@ impl ProceduralTextures {
         color: Color,
         progress: f32, // 1.0 = full down, 0.0 = completely faded
     ) {
-        if progress <= 0.01 {
+        if !progress.is_finite() || progress <= 0.01 || w <= 0 {
             return;
         }
+        let progress = progress.clamp(0.0, 1.0);
 
         let total_h = (judge_y - play_y).max(1);
 
@@ -255,7 +259,7 @@ impl ProceduralTextures {
         lane_color: Color,
         age_ms: f32, // 0..280 ms
     ) {
-        if age_ms >= 280.0 {
+        if !age_ms.is_finite() || age_ms < 0.0 || age_ms >= 280.0 {
             return;
         }
 
@@ -478,10 +482,18 @@ impl ProceduralTextures {
 
     /// Renders 50-step segmented arcade life gauge
     pub fn draw_gauge(canvas: &mut Canvas, x: i32, y: i32, w: i32, gauge_val: f64) {
+        if w <= 0 {
+            return;
+        }
+        let gauge_val = if gauge_val.is_finite() {
+            gauge_val.clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
         let total_blocks = 50;
         let clear_block = 40; // 80% mark
 
-        let block_w = (w as f32 / total_blocks as f32) - 2.0;
+        let block_w = ((w as f32 / total_blocks as f32) - 2.0).max(0.0);
         let block_h = 14;
 
         // Current blocks filled

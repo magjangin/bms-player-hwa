@@ -53,6 +53,9 @@ impl FontRenderer {
         color: Color,
         size_pt: f32,
     ) {
+        if !size_pt.is_finite() || size_pt <= 0.0 {
+            return;
+        }
         if let Some(ref font) = self.font {
             let mut cur_x = x as f32;
             let baseline = y as f32 + size_pt * 0.85;
@@ -118,6 +121,9 @@ impl FontRenderer {
 
     /// Measures the pixel width of rendered text
     pub fn measure_text_width(&self, text: &str, size_pt: f32) -> i32 {
+        if !size_pt.is_finite() || size_pt <= 0.0 {
+            return 0;
+        }
         if let Some(ref font) = self.font {
             let mut width = 0.0f32;
             for ch in text.chars() {
@@ -274,6 +280,9 @@ impl FontRenderer {
     }
 
     fn draw_ascii_fallback(canvas: &mut Canvas, x: i32, y: i32, text: &str, color: Color, scale: i32) {
+        if scale <= 0 {
+            return;
+        }
         let mut cur_x = x;
         let char_w = (5 * scale) + (2 * scale);
 

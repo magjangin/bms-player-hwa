@@ -66,12 +66,12 @@
 
 ## 🧪 测试
 
-`cargo test` 共运行 **36 个**测试，全部通过。
+`cargo test` 共运行 **40 个**测试，全部通过。
 
 | 文件 | 数量 | 内容 |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | 规范验证向量 T1～T7、T9～T13、T17、T19～T23 |
-| `tests/test_vectors_extended.rs` | 14 | 扩展验证向量 T8、T14～T16、T18、T24（2 个）+ BGM/BGA 修正 + 1P 专用固定 + 编码/预处理/头部/轨道选项/滚动回归测试 5 个 |
+| `tests/test_vectors_extended.rs` | 18 | 扩展验证向量 T8、T14～T16、T18、T24（2 个）+ BGM/BGA 修正 + 1P 专用固定 + 编码/预处理/头部/轨道选项/滚动/3位索引分离/UTF-8头部/路径安全/非有限数与溢出回归测试 9 个 |
 | `tests/render_snapshot_test.rs` | 4 | 生成待机/游玩画面快照 PNG（`target/`）、14 键谱面是否只渲染 1P 轨道、BGA 播放状态 |
 
 ### 规范验证向量（`tests/test_vectors.rs`、`tests/test_vectors_extended.rs`）
@@ -137,7 +137,7 @@
 
 ### 构建与测试
 ```powershell
-cargo test            # 运行 36 个测试（全部通过）
+cargo test            # 运行 40 个测试（全部通过）
 cargo build --release # 生成优化后的发布版二进制文件
 ```
 

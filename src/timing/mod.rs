@@ -75,16 +75,21 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
     let max_measure = bms.max_measure;
 
     for m in 0..=max_measure {
-        let length_mult = bms.measure_lengths.get(&m).copied().unwrap_or(1.0);
+        let raw_mult = bms.measure_lengths.get(&m).copied().unwrap_or(1.0);
+        let length_mult = if raw_mult.is_finite() && raw_mult > 0.0 { raw_mult } else { 1.0 };
         let measure_total_ticks = 192.0 * length_mult;
 
         // 1. If m > 0, advance remaining ticks from previous measure
         if m > 0 {
-            let prev_mult = bms.measure_lengths.get(&(m - 1)).copied().unwrap_or(1.0);
+            let raw_prev_mult = bms.measure_lengths.get(&(m - 1)).copied().unwrap_or(1.0);
+            let prev_mult = if raw_prev_mult.is_finite() && raw_prev_mult > 0.0 { raw_prev_mult } else { 1.0 };
             let prev_total_ticks = 192.0 * prev_mult;
             let remaining_ticks = prev_total_ticks - p;
             if remaining_ticks > 0.0 {
-                t += remaining_ticks * 60000.0 / (current_bpm * 48.0);
+                let delta_ms = remaining_ticks * 60000.0 / (current_bpm * 48.0);
+                if delta_ms.is_finite() && (t + delta_ms).is_finite() {
+                    t += delta_ms;
+                }
             }
 
             // Create measure line row
@@ -115,7 +120,10 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
 
                 let delta_ticks = tick_pos - p;
                 if delta_ticks > 0.0 {
-                    t += delta_ticks * 60000.0 / (current_bpm * 48.0);
+                    let delta_ms = delta_ticks * 60000.0 / (current_bpm * 48.0);
+                    if delta_ms.is_finite() && (t + delta_ms).is_finite() {
+                        t += delta_ms;
+                    }
                 }
 
                 // Check if row already exists at this exact time (e.g. from measure line)
@@ -207,8 +215,10 @@ pub fn create_timeline(bms: &ParsedBms) -> Timeline {
                         if stop_ticks.is_finite() && stop_ticks > 0.0 {
                             // S = stop_ticks * 60000 / (current_bpm * 48)
                             let stop_duration = stop_ticks * 60000.0 / (current_bpm * 48.0);
-                            rows[row_idx].stop_ms += stop_duration;
-                            t += stop_duration;
+                            if stop_duration.is_finite() && (t + stop_duration).is_finite() {
+                                rows[row_idx].stop_ms += stop_duration;
+                                t += stop_duration;
+                            }
                         }
                     }
                 }
@@ -253,8 +263,10 @@ fn calculate_bpm_stats(base_bpm: f64, rows: &[TimelineRow]) -> BpmStats {
 
     for row in rows {
         let dt = (row.time_ms - last_time).max(0.0);
-        let key = (curr_bpm * 1000.0).round() as i64;
-        *bpm_duration.entry(key).or_default() += dt;
+        if dt.is_finite() {
+            let key = (curr_bpm * 1000.0).round() as i64;
+            *bpm_duration.entry(key).or_default() += dt;
+        }
 
         if let Some(new_b) = row.bpm_change {
             curr_bpm = new_b;
@@ -399,6 +411,9 @@ pub fn scale_timeline_speed(timeline: &Timeline, speed_step: i32) -> Timeline {
     }
 
     let s = 2.0f64.powf(speed_step as f64 / 12.0);
+    if !s.is_finite() || s <= 0.0 {
+        return timeline.clone();
+    }
 
     let mut scaled = timeline.clone();
     for row in &mut scaled.rows {

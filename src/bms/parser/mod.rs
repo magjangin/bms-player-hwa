@@ -29,8 +29,8 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
             }
             if upper.starts_with("#WAV") || upper.starts_with("#BMP") {
                 let rest = &trimmed[4..];
-                let idx: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-                if idx.len() == 3 {
+                let idx_len = rest.chars().take_while(|c| c.is_ascii_alphanumeric()).count();
+                if idx_len == 3 {
                     if upper.starts_with("#WAV") {
                         has_len3_wav = true;
                     } else {
@@ -39,9 +39,15 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                 }
             }
             // Check data line channels
-            if trimmed.len() >= 7 && trimmed.as_bytes()[6] == b':' {
+            if trimmed.len() >= 7 {
                 let bytes = trimmed.as_bytes();
-                if bytes[1].is_ascii_digit() && bytes[2].is_ascii_digit() && bytes[3].is_ascii_digit() {
+                if bytes[6] == b':'
+                    && bytes[1].is_ascii_digit()
+                    && bytes[2].is_ascii_digit()
+                    && bytes[3].is_ascii_digit()
+                    && bytes[4].is_ascii_digit()
+                    && bytes[5].is_ascii_digit()
+                {
                     let ch_str = &trimmed[4..6];
                     if let Ok(ch) = ch_str.parse::<u8>() {
                         appeared_channels.insert(ch);
@@ -89,8 +95,8 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
 
         // 1. Data line: #MMMCC:DATA
         if line_content.len() >= 6 && line_content.as_bytes()[5] == b':' {
-            let m_bytes = &line_content.as_bytes()[0..3];
-            if m_bytes.iter().all(|b| b.is_ascii_digit()) {
+            let bytes = line_content.as_bytes();
+            if bytes[0..5].iter().all(|b| b.is_ascii_digit()) {
                 let m_num = match line_content[0..3].parse::<usize>() {
                     Ok(m) => m,
                     Err(_) => continue,
@@ -172,15 +178,18 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
         }
 
         // 2. Headers
-        let mut words = line_content.split_whitespace();
-        let cmd = match words.next() {
-            Some(w) => w.to_ascii_uppercase(),
+        // 선행 공백을 제거한 뒤 명령어 토큰의 바이트 길이로 슬라이싱해 UTF-8 경계 패닉 및 오프셋 오차를 방지한다.
+        let trimmed_content = line_content.trim_start();
+        let mut words = trimmed_content.split_whitespace();
+        let cmd_raw = match words.next() {
+            Some(w) => w,
             None => continue,
         };
+        let cmd = cmd_raw.to_ascii_uppercase();
 
         // Note: Spec 02 section 4 & T23:
         // "원본은 숫자형 헤더에서 공백이 2칸이면 무시한다. [원본 특성] #BPM  150 (공백 2칸) -> 무시됨"
-        let raw_after_cmd = &line_content[cmd.len()..];
+        let raw_after_cmd = &trimmed_content[cmd_raw.len()..];
         let has_double_space_after_cmd = raw_after_cmd.starts_with("  ");
 
         let rest_of_line = raw_after_cmd.trim();

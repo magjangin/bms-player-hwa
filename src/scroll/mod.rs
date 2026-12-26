@@ -39,28 +39,28 @@ impl SpeedLockMode {
         match self {
             SpeedLockMode::None => 1.0,
             SpeedLockMode::Max => {
-                if stats.note_max_bpm > 0.0 {
+                if stats.note_max_bpm.is_finite() && stats.note_max_bpm > 0.0 {
                     150.0 / stats.note_max_bpm
                 } else {
                     1.0
                 }
             }
             SpeedLockMode::Min => {
-                if stats.note_min_bpm > 0.0 {
+                if stats.note_min_bpm.is_finite() && stats.note_min_bpm > 0.0 {
                     150.0 / stats.note_min_bpm
                 } else {
                     1.0
                 }
             }
             SpeedLockMode::MainNotes => {
-                if stats.main_bpm_notes > 0.0 {
+                if stats.main_bpm_notes.is_finite() && stats.main_bpm_notes > 0.0 {
                     150.0 / stats.main_bpm_notes
                 } else {
                     1.0
                 }
             }
             SpeedLockMode::MainTime => {
-                if stats.main_bpm_time > 0.0 {
+                if stats.main_bpm_time.is_finite() && stats.main_bpm_time > 0.0 {
                     150.0 / stats.main_bpm_time
                 } else {
                     1.0
@@ -102,12 +102,24 @@ impl ScrollCalculator {
         stats: &BpmStats,
         first_neg_time: Option<f64>,
     ) -> i32 {
-        let h = self.high_speed.max(0.25);
-        let n = self.note_timing_offset_ms;
+        if !target_time_ms.is_finite() || !now_ms.is_finite() {
+            return 0;
+        }
+        let h = if self.high_speed.is_finite() {
+            self.high_speed.max(0.25)
+        } else {
+            1.0
+        };
+        let n = if self.note_timing_offset_ms.is_finite() {
+            self.note_timing_offset_ms
+        } else {
+            0.0
+        };
+        let base_bpm = if base_bpm.is_finite() { base_bpm.abs() } else { 130.0 };
 
         // Check negative BPM mirror reflection
         let r = if let Some(neg_t) = first_neg_time {
-            if now_ms >= neg_t {
+            if neg_t.is_finite() && now_ms >= neg_t {
                 neg_t - (now_ms - neg_t)
             } else {
                 now_ms
@@ -121,13 +133,14 @@ impl ScrollCalculator {
             return dist as i32;
         }
 
-        let f = self.lock_mode.factor(stats);
+        let raw_f = self.lock_mode.factor(stats);
+        let f = if raw_f.is_finite() && raw_f > 0.0 { raw_f } else { 1.0 };
 
         // Calculate integral of BPM from R to T, taking into account BPM changes and STOPs
         // When T >= R:
         // Find current BPM at r and first row after r using binary search
         let start_idx = rows.partition_point(|row| row.time_ms <= r);
-        let mut curr_bpm = base_bpm.abs();
+        let mut curr_bpm = base_bpm;
         for row in rows[..start_idx].iter().rev() {
             if let Some(b) = row.bpm_change {
                 curr_bpm = b.abs();

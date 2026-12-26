@@ -36,10 +36,20 @@ impl ScrollFrameCache {
         stats: &crate::timing::BpmStats,
         first_neg_time: Option<f64>,
     ) -> Self {
-        let h = scroll.high_speed.max(0.25);
-        let n = scroll.note_timing_offset_ms;
+        let h = if scroll.high_speed.is_finite() {
+            scroll.high_speed.max(0.25)
+        } else {
+            1.0
+        };
+        let n = if scroll.note_timing_offset_ms.is_finite() {
+            scroll.note_timing_offset_ms
+        } else {
+            0.0
+        };
+        let now_ms = if now_ms.is_finite() { now_ms } else { 0.0 };
+        let base_bpm = if base_bpm.is_finite() { base_bpm.abs() } else { 130.0 };
         let r = match first_neg_time {
-            Some(neg_t) if now_ms >= neg_t => neg_t - (now_ms - neg_t),
+            Some(neg_t) if neg_t.is_finite() && now_ms >= neg_t => neg_t - (now_ms - neg_t),
             _ => now_ms,
         };
 
@@ -55,10 +65,11 @@ impl ScrollFrameCache {
             };
         }
 
-        let f = scroll.lock_mode.factor(stats);
+        let raw_f = scroll.lock_mode.factor(stats);
+        let f = if raw_f.is_finite() && raw_f > 0.0 { raw_f } else { 1.0 };
         let hf = h * f / 1000.0;
         let start_idx = rows.partition_point(|row| row.time_ms <= r);
-        let mut curr_bpm = base_bpm.abs();
+        let mut curr_bpm = base_bpm;
         for row in rows[..start_idx].iter().rev() {
             if let Some(b) = row.bpm_change {
                 curr_bpm = b.abs();
@@ -97,6 +108,9 @@ impl ScrollFrameCache {
     }
 
     fn distance(&self, target_time_ms: f64) -> i32 {
+        if !target_time_ms.is_finite() {
+            return 0;
+        }
         if self.is_regular_speed {
             return (150.0 * self.h * (target_time_ms - self.r - self.n) / 1000.0).ceil() as i32;
         }
@@ -150,6 +164,10 @@ impl VisualRenderer {
     }
 
     pub fn trigger_hit_explosion(&mut self, cx: i32, cy: i32, grade: JudgeGrade, color: Color) {
+        const MAX_EXPLOSIONS: usize = 256;
+        if self.explosions.len() >= MAX_EXPLOSIONS {
+            self.explosions.remove(0);
+        }
         self.explosions.push((cx, cy, grade, color, 0.0));
     }
 
@@ -159,6 +177,11 @@ impl VisualRenderer {
     }
 
     pub fn update_animations(&mut self, delta_ms: f32, is_scratch_held: bool, held_lanes: &[bool; 20]) {
+        let delta_ms = if delta_ms.is_finite() && delta_ms >= 0.0 {
+            delta_ms
+        } else {
+            0.0
+        };
         // Keybeam update: lanes held down stay at 1.0 full brightness; released lanes decay smoothly
         for (lane, timer) in self.keybeam_timers.iter_mut().enumerate() {
             if held_lanes[lane] {
@@ -223,7 +246,12 @@ impl VisualRenderer {
         let center_pillar_w = if is_double { 24 } else { 0 };
         let play_w = pillar_w * 2 + total_lanes_w + center_pillar_w;
 
-        let judge_y = 548 - (scroll.lift_pct * 4.0) as i32;
+        let lift_pct = if scroll.lift_pct.is_finite() {
+            scroll.lift_pct.clamp(0.0, 50.0)
+        } else {
+            0.0
+        };
+        let judge_y = 548 - (lift_pct * 4.0) as i32;
         let lane_h = judge_y - play_y;
 
         // Draw left and right frame pillars

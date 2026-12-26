@@ -92,10 +92,11 @@ pub struct JudgeState {
 impl JudgeState {
     pub fn new(windows: JudgeWindows, total: f64, n: usize, start_measure: usize, legacy_ln: bool) -> Self {
         let initial_gauge = if start_measure == 0 { 20.0 } else { 2.0 };
+        let safe_total = if total.is_finite() && total >= 0.0 { total } else { 300.0 };
         Self {
             legacy_ln_mode: legacy_ln,
             windows,
-            total,
+            total: safe_total,
             n: n.max(1),
             gauge: initial_gauge,
             combo: 0,
@@ -312,7 +313,7 @@ impl PlayEngine {
 
     /// Handles key down event
     pub fn on_key_down(&mut self, lane: usize, now_ms: f64) -> Option<String> {
-        if self.autoplay || lane >= 20 {
+        if self.autoplay || lane >= 20 || !now_ms.is_finite() {
             return None;
         }
 
@@ -397,7 +398,7 @@ impl PlayEngine {
 
     /// Handles key up event
     pub fn on_key_up(&mut self, lane: usize, now_ms: f64) {
-        if self.autoplay || lane >= 20 {
+        if self.autoplay || lane >= 20 || !now_ms.is_finite() {
             return;
         }
 
@@ -405,7 +406,7 @@ impl PlayEngine {
         let s_end = self.judge.windows.get_mult(is_scratch, true);
 
         if let Some((start_idx, deferred_start)) = self.lane_states[lane].holding_ln.take() {
-            let end_idx = self.notes[start_idx].paired_end_id;
+            let end_idx = self.notes.get(start_idx).and_then(|n| n.paired_end_id);
             if let Some(ei) = end_idx {
                 if ei < self.notes.len() && !self.notes[ei].judged {
                     let d_end = self.notes[ei].time_ms - now_ms - self.judge_offset_ms;
@@ -440,6 +441,14 @@ impl PlayEngine {
     /// Updates autoplay and checks for misses (POOR) on notes where d < -200
     pub fn update(&mut self, now_ms: f64, delta_frame_ms: f64) -> Vec<String> {
         let mut keysounds = Vec::new();
+        if !now_ms.is_finite() {
+            return keysounds;
+        }
+        let delta_frame_ms = if delta_frame_ms.is_finite() && delta_frame_ms >= 0.0 {
+            delta_frame_ms
+        } else {
+            0.0
+        };
 
         if self.judge.miss_bga_timer_ms > 0.0 {
             self.judge.miss_bga_timer_ms = (self.judge.miss_bga_timer_ms - delta_frame_ms).max(0.0);
@@ -512,7 +521,7 @@ impl PlayEngine {
         // "끝 시각을 지나가는 순간 (d_end <= 0) 아직 누르고 있으면 -> 보류한 시작 판정 확정되고 홀드 해제"
         for lane in 0..20 {
             if let Some((start_idx, deferred_start)) = self.lane_states[lane].holding_ln {
-                if let Some(end_idx) = self.notes[start_idx].paired_end_id {
+                if let Some(end_idx) = self.notes.get(start_idx).and_then(|n| n.paired_end_id) {
                     if end_idx < self.notes.len() && !self.notes[end_idx].judged {
                         let d_end = self.notes[end_idx].time_ms - now_ms - self.judge_offset_ms;
                         if self.judge.legacy_ln_mode {
