@@ -1,4 +1,4 @@
-// BMS preprocessor for #RANDOM, #IF, #ELSEIF, #ELSE, #ENDIF
+// BMS preprocessor for #RANDOM, #SETRANDOM, #IF, #ELSEIF, #ELSE, #ENDIF
 
 use rand::Rng;
 
@@ -34,6 +34,18 @@ pub fn preprocess_bms<R: Rng>(text: &str, rng: &mut R) -> String {
                             .and_then(|arg| arg.parse::<i64>().ok())
                             .filter(|&n| n >= 1)
                             .map(|n| rng.gen_range(1..=n))
+                    } else {
+                        None
+                    };
+                    random_stack.push(val);
+                    continue;
+                }
+                // 난수 대신 정해 둔 값을 쓰는 #RANDOM. 모르는 명령으로 넘기면 뒤따르는 #IF 가 모두 거짓이 되어
+                // 갈래 안에만 노트가 있는 채보를 열지 못했다.
+                "#SETRANDOM" => {
+                    let outer_active = if_stack.last().map(|s| s.is_active).unwrap_or(true);
+                    let val = if outer_active {
+                        parts.next().and_then(|arg| arg.parse::<i64>().ok())
                     } else {
                         None
                     };

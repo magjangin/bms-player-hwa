@@ -1,6 +1,6 @@
 # bms player — 인수인계 문서 (AGENTS.md)
 
-> 최종 갱신일 2026-12-26. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
+> 최종 갱신일 2026-12-27. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
 
 ## 0. 프로젝트 개요
 
@@ -61,7 +61,7 @@
   - `tests/test_vectors_extended.rs`: `test_len3_wav_and_bmp_scoped_separately` 회귀 테스트 추가.
 - **해결됨 (2026-12-20 감사):**
   - `src/bms/encoding.rs`: UTF-16/UTF-32 BOM 디코드의 `unsafe from_raw_parts` 정렬 UB 제거(`as_chunks`), UTF-8 BOM 손상 바이트 손실 폴백.
-  - `src/bms/preprocessor.rs`: 중첩 `#RANDOM`/`#IF`/`#ENDIF` 스택 분리, `#ELSEIF`의 `None == None` 오매칭 차단.
+  - `src/bms/preprocessor.rs`: 중첩 `#RANDOM`/`#IF`/`#ENDIF` 스택 분리, `#ELSEIF`의 `None == None` 오매칭 차단. `#SETRANDOM n`은 난수 대신 그 값을 쓴다(2026-12-27, 예전에는 갈래가 모두 사라져 채보를 못 열었다).
   - `src/bms/parser/mod.rs`: `#BPM`/`#BPMxx`/`#STOPxx`/`#TOTAL`/채널 `02` 유한수·범위 검증, 미사용 `_upper` 할당 제거, `#BASE 62` 공백 처리 보강.
   - `src/bms/parser/events.rs`: 분수 정렬 비교 `u128` 전환(오버플로 방지).
   - `src/bms/parser/compensation.rs`: 폴더 자동 BGA 탐색 결과 정렬로 결정론적 선택 보장.
@@ -82,7 +82,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **41개**: `test_vectors` 18 + `test_vectors_extended` 19 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **43개**: `test_vectors` 18 + `test_vectors_extended` 21 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 

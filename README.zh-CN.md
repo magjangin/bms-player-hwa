@@ -22,7 +22,7 @@
 
 ### 1. 严格的解析器与编码引擎（`src/bms/`）
 - **多编码自动检测**：优先处理 BOM（UTF-8、UTF-16 LE/BE、UTF-32 LE/BE），再基于 64 KiB 有效性检查自动判断 UTF-8，最后回退到 Shift-JIS（CP932）。
-- **条件预处理**：支持嵌套的 `#RANDOM n` 以及 `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF`。
+- **条件预处理**：支持嵌套的 `#RANDOM n` · `#SETRANDOM n` 以及 `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF`。
 - **槽位模式**：自动检测 2 位和 3 位槽位宽度模式。
 - **冲突与长条处理**：处理同一轨道/同一位置冲突的优先级规则、5x/6x 标记，以及 `#LNOBJ` 把前一个普通音符作为起点进行结合的规则。
 - **第 0 小节修正**：如果第 0 小节中存在非隐形音符，会自动插入一个 4/4 的空白前导小节。
@@ -66,12 +66,12 @@
 
 ## 🧪 测试
 
-`cargo test` 共运行 **41 个**测试，全部通过。
+`cargo test` 共运行 **43 个**测试，全部通过。
 
 | 文件 | 数量 | 内容 |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | 规范验证向量 T1～T7、T9～T13、T17、T19～T23 |
-| `tests/test_vectors_extended.rs` | 19 | 扩展验证向量 T8、T14～T16、T18、T24（2 个）+ BGM/BGA 修正 + 1P 专用固定 + 编码/预处理/头部/轨道选项/滚动/3位索引分离/UTF-8头部/路径安全/非有限数与溢出回归测试 9 个 |
+| `tests/test_vectors_extended.rs` | 21 | 扩展验证向量 T8、T14～T16、T18、T24（2 个）+ BGM/BGA 修正 + 1P 专用固定 + 编码/预处理/头部/轨道选项/滚动/3位索引分离/UTF-8头部/路径安全/非有限数与溢出回归测试 9 个 |
 | `tests/render_snapshot_test.rs` | 4 | 生成待机/游玩画面快照 PNG（`target/`）、14 键谱面是否只渲染 1P 轨道、BGA 播放状态 |
 
 ### 规范验证向量（`tests/test_vectors.rs`、`tests/test_vectors_extended.rs`）
@@ -137,7 +137,7 @@
 
 ### 构建与测试
 ```powershell
-cargo test            # 运行 41 个测试（全部通过）
+cargo test            # 运行 43 个测试（全部通过）
 cargo build --release # 生成优化后的发布版二进制文件
 ```
 

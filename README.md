@@ -20,7 +20,7 @@
 
 ### 1. 엄격한 파서 및 인코딩 엔진 (`src/bms/`)
 - **다중 인코딩 자동 감지**: BOM (UTF-8, UTF-16 LE/BE, UTF-32 LE/BE) 우선 처리 및 64 KiB 유효성 검사 기반 UTF-8 자동 판별, Shift-JIS (CP932) 폴백.
-- **조건부 전처리**: 중첩 `#RANDOM n` 및 `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF` 지원.
+- **조건부 전처리**: 중첩 `#RANDOM n` · `#SETRANDOM n` 및 `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF` 지원.
 - **슬롯 모드**: 2자리 및 3자리 슬롯 폭 모드 자동 감지.
 - **충돌 및 롱노트 처리**: 동일 레인/위치 충돌 우선순위 규칙 및 5x/6x 마커, `#LNOBJ`의 직전 일반 노트 시작 결합 규칙 처리.
 - **0마디 보정**: 0마디에 비투명 노트 존재 시 4/4 빈 선행 마디 자동 삽입.
@@ -64,12 +64,12 @@
 
 ## 🧪 테스트
 
-`cargo test`는 총 **41개** 테스트를 실행하며 전부 통과합니다.
+`cargo test`는 총 **43개** 테스트를 실행하며 전부 통과합니다.
 
 | 파일 | 개수 | 내용 |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | 명세 검증 벡터 T1~T7, T9~T13, T17, T19~T23 |
-| `tests/test_vectors_extended.rs` | 19 | 확장 검증 벡터 T8, T14~T16, T18, T24(2개) + BGM/BGA 보정 + 1P 전용 고정 + 인코딩/전처리/헤더/레인 옵션/스크롤/3자리 인덱스 분리/UTF-8 헤더/경로 보안/비유한수·오버플로우 회귀 테스트 9개 |
+| `tests/test_vectors_extended.rs` | 21 | 확장 검증 벡터 T8, T14~T16, T18, T24(2개) + BGM/BGA 보정 + 1P 전용 고정 + 인코딩/전처리/헤더/레인 옵션/스크롤/3자리 인덱스 분리/UTF-8 헤더/경로 보안/비유한수·오버플로우 회귀 테스트 9개 |
 | `tests/render_snapshot_test.rs` | 4 | 대기/플레이 화면 스냅샷 PNG 생성(`target/`), 14키 차트가 1P 레인만 렌더링하는지, BGA 재생 상태 |
 
 ### 명세 검증 벡터 (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
@@ -135,7 +135,7 @@
 
 ### 빌드 및 테스트
 ```powershell
-cargo test            # 41개 테스트 실행 (전체 통과)
+cargo test            # 43개 테스트 실행 (전체 통과)
 cargo build --release # 최적화된 릴리즈 바이너리 생성
 ```
 

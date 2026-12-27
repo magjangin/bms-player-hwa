@@ -22,7 +22,7 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 ### 1. Strict parser and encoding engine (`src/bms/`)
 - **Automatic multi-encoding detection**: BOM (UTF-8, UTF-16 LE/BE, UTF-32 LE/BE) is handled first, then UTF-8 is auto-detected through a 64 KiB validity check, with Shift-JIS (CP932) as the fallback.
-- **Conditional preprocessing**: Supports nested `#RANDOM n` and `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF`.
+- **Conditional preprocessing**: Supports nested `#RANDOM n` · `#SETRANDOM n` and `#IF` / `#ELSEIF` / `#ELSE` / `#ENDIF`.
 - **Slot modes**: Automatically detects 2-digit and 3-digit slot width modes.
 - **Collisions and long notes**: Handles the priority rules for collisions at the same lane/position, the 5x/6x markers, and the `#LNOBJ` rule that joins the end to the preceding regular note as its start.
 - **Measure 0 correction**: If measure 0 contains a non-invisible note, an empty 4/4 leading measure is automatically inserted.
@@ -66,12 +66,12 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 ## 🧪 Tests
 
-`cargo test` runs a total of **41** tests, and all of them pass.
+`cargo test` runs a total of **43** tests, and all of them pass.
 
 | File | Count | Contents |
 |---|---|---|
 | `tests/test_vectors.rs` | 18 | Specification test vectors T1–T7, T9–T13, T17, T19–T23 |
-| `tests/test_vectors_extended.rs` | 19 | Extended vectors T8, T14–T16, T18, T24 (2) + BGM/BGA correction + 1P-only enforcement + 9 regression tests (encoding/preprocessor/headers/lane option/scroll/3-digit index scoping/UTF-8 header/asset path safety/non-finite & overflow guards) |
+| `tests/test_vectors_extended.rs` | 21 | Extended vectors T8, T14–T16, T18, T24 (2) + BGM/BGA correction + 1P-only enforcement + 9 regression tests (encoding/preprocessor/headers/lane option/scroll/3-digit index scoping/UTF-8 header/asset path safety/non-finite & overflow guards) |
 | `tests/render_snapshot_test.rs` | 4 | Generates standby/play screen snapshot PNGs (`target/`), checks that a 14-key chart renders only the 1P lanes, and BGA playback state |
 
 ### Specification test vectors (`tests/test_vectors.rs`, `tests/test_vectors_extended.rs`)
@@ -137,7 +137,7 @@ The features below have been removed from the app's key input, options and scree
 
 ### Build and test
 ```powershell
-cargo test            # Run 41 tests (all pass)
+cargo test            # Run 43 tests (all pass)
 cargo build --release # Produce an optimized release binary
 ```
 
