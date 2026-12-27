@@ -125,7 +125,8 @@ impl ParsedBms {
                                     }
                                     let ext = p.extension()?.to_str()?;
                                     if ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("webm") {
-                                        p.file_name()?.to_str().map(|s| s.to_string())
+                                        // "._bga.mp4": 맥이 남기는 부속 파일. 이름순 맨 앞이라 진짜 영상 대신 골라진다.
+                                        p.file_name()?.to_str().filter(|s| !s.starts_with("._")).map(|s| s.to_string())
                                     } else {
                                         None
                                     }
