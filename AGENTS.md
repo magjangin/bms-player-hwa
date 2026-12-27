@@ -42,7 +42,7 @@
 - `src/timing/mod.rs`, `src/scroll/mod.rs`, `src/judge/mod.rs`, `src/input/mod.rs`, `src/options/mod.rs`
 - `src/audio/mod.rs`: `Arc<[u8]>` 제로카피 재생(`ArcBytes`), 하위 폴더 오디오 인덱스 1회 구축
 - `src/render/`: `mod.rs`(`ScrollFrameCache` 누적 스크롤 조회), `bga.rs`, `canvas.rs`, `font.rs`, `hud.rs`, `procedural.rs`, `standby.rs`
-- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(18), `render_snapshot_test.rs`(4)
+- `tests/`: `test_vectors.rs`(18), `test_vectors_extended.rs`(22), `render_snapshot_test.rs`(4)
 
 ## 5. 해결된 이슈 및 남은 주의사항
 
@@ -82,7 +82,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **43개**: `test_vectors` 18 + `test_vectors_extended` 21 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **44개**: `test_vectors` 18 + `test_vectors_extended` 22 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 

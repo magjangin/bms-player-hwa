@@ -232,6 +232,25 @@ fn test_bgm_and_bga_compensation() {
     assert_eq!(m0.bga_base, Some("01".to_string()));
 }
 
+// 맥이 USB·네트워크 폴더에 남기는 부속 파일(._음악.mp4)은 이름순 맨 앞이라 진짜 영상 대신 골라졌다.
+#[test]
+fn test_auto_bga_skips_mac_sidecar_files() {
+    let dir = std::env::temp_dir().join(format!("bms_player_mac_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("._clip.mp4"), b"x").unwrap();
+    let auto = |dir: &std::path::Path| {
+        let mut parsed = parse_bms("#BPM 120\n#WAV01 kick.wav\n#00011:0101\n", "bms", true).unwrap();
+        parsed.apply_compensations(Some(dir));
+        parsed.header.bmp_table.get("__AUTO_BGA__").cloned()
+    };
+    let only_sidecar = auto(&dir);
+    std::fs::write(dir.join("clip.mp4"), b"x").unwrap();
+    let with_real = auto(&dir);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(only_sidecar, None);
+    assert_eq!(with_real, Some("clip.mp4".to_string()));
+}
+
 #[test]
 fn test_1p_only_enforcement() {
     // A chart with both 1P channels (11, 18) and 2P channel (21)
