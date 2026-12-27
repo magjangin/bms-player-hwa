@@ -105,7 +105,9 @@ pub fn parse_bms(text: &str, file_ext: &str, allow_base62: bool) -> Result<Parse
                 if let Ok(ch_num) = ch_str.parse::<u8>() {
                     max_measure_found = Some(max_measure_found.map_or(m_num, |cur| cur.max(m_num)));
 
-                    let data_part = &line_content[6..];
+                    // 콜론 뒤에 공백을 둔 줄(#00202: 0.75)도 다른 플레이어처럼 읽는다. 그냥 두면 첫 글자가
+                    // 공백이라 아래에서 데이터가 비어, 마디 길이와 노트가 통째로 빠진다.
+                    let data_part = line_content[6..].trim_start();
                     // Truncate at trailing whitespace or comment
                     let valid_data: String = data_part
                         .chars()

@@ -552,3 +552,28 @@ fn test_korean_japanese_and_damaged_utf8_decode() {
     damaged.pop();
     assert!(decode_bms_bytes(&damaged).unwrap().starts_with("#TITLE 벚꽃 엔딩\r\n#ARTIST 아이"));
 }
+
+/// `#SETRANDOM n` 은 난수 대신 정해 둔 값을 쓴다. 모르는 명령으로 넘기면 갈래가 모두 사라졌다
+#[test]
+fn test_setrandom_uses_fixed_value() {
+    use bms_player::bms::preprocessor::preprocess_bms;
+    use rand::rngs::mock::StepRng;
+
+    let script = "#SETRANDOM 2\n#IF 1\nONE\n#ENDIF\n#IF 2\nTWO\n#ENDIF\n#ENDRANDOM\nAFTER\n";
+    let out = preprocess_bms(script, &mut StepRng::new(0, 1));
+    assert_eq!(out.lines().collect::<Vec<_>>(), vec!["TWO", "AFTER"]);
+
+    // 값이 없으면 어느 갈래도 고르지 않는다
+    let out = preprocess_bms("#SETRANDOM\n#IF 1\nONE\n#ENDIF\nAFTER\n", &mut StepRng::new(0, 1));
+    assert_eq!(out.lines().collect::<Vec<_>>(), vec!["AFTER"]);
+}
+
+/// 콜론 뒤에 공백을 둔 줄도 읽는다. 예전에는 마디 길이와 노트가 통째로 빠졌다
+#[test]
+fn test_space_after_colon_is_accepted() {
+    let spaced = parse_bms("#BPM 120\n#WAV01 a.wav\n#00102: 0.5 \n#00211: 0001\n", "bms", true).unwrap();
+    let plain = parse_bms("#BPM 120\n#WAV01 a.wav\n#00102:0.5\n#00211:0001\n", "bms", true).unwrap();
+    let times = note_times(&create_timeline(&spaced));
+    assert_eq!(times.len(), 1);
+    assert_eq!(times, note_times(&create_timeline(&plain)));
+}
