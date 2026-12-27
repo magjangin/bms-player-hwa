@@ -534,3 +534,21 @@ fn test_canvas_and_math_non_finite_and_overflow_guards() {
     let judge = JudgeState::new(JudgeWindows::from_rank(2), f64::NAN, 10, 0, true);
     assert!(judge.total.is_finite() && judge.total >= 0.0);
 }
+
+#[test]
+fn test_korean_japanese_and_damaged_utf8_decode() {
+    use bms_player::bms::encoding::decode_bms_bytes;
+
+    for title in ["벚꽃 엔딩", "가", "남자를 몰라"] {
+        let line = format!("#TITLE {title}\r\n");
+        assert_eq!(decode_bms_bytes(&encoding_rs::EUC_KR.encode(&line).0).unwrap(), line);
+    }
+    for title in ["千本桜", "アイドル", "うっせぇわ", "あ"] {
+        let line = format!("#TITLE {title}\r\n");
+        assert_eq!(decode_bms_bytes(&encoding_rs::SHIFT_JIS.encode(&line).0).unwrap(), line);
+    }
+
+    let mut damaged = "#TITLE 벚꽃 엔딩\r\n#ARTIST 아이유".as_bytes().to_vec();
+    damaged.pop();
+    assert!(decode_bms_bytes(&damaged).unwrap().starts_with("#TITLE 벚꽃 엔딩\r\n#ARTIST 아이"));
+}

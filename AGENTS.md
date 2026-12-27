@@ -30,7 +30,7 @@
 
 - **1P 전용 고정 (`src/bms/style.rs`, `src/bms/parser/mod.rs`):** 원래 명세(싱글/더블, 10K/14K)와 달리 `PlayStyle::is_double()`은 항상 `false`이며 `parse_bms`가 10K/14K를 5K/7K로 정규화한다. 2P 채널(`2x`/`4x`/`6x`)은 BGM으로 처리. 더블 플레이를 되살리려면 `is_double()`과 파서 정규화 두 곳만 되돌리면 된다.
 - **오토플레이 + 하이스피드 전용 (`src/main.rs`):** 수동 플레이·마디 이동·음악 배속·레인 옵션 조작은 앱에서 제외되었다. 내부 모듈(`src/input`, `src/options`, `src/scroll`, `src/timing`)과 테스트는 라이브러리에 유지한다.
-- **다중 인코딩 감지 (`src/bms/encoding.rs`):** BOM(UTF-32 LE/BE, UTF-8, UTF-16 LE/BE) → 64 KiB UTF-8 판별 → Shift-JIS(CP932) 폴백. `as_chunks` 기반으로 정렬 미보장 슬라이스에서도 UB 없이 디코드한다. UTF-8 BOM 뒤 손상 바이트가 있으면 경고 출력 후 손실 폴백(`from_utf8_lossy`)으로 복구한다.
+- **다중 인코딩 감지 (`src/bms/encoding.rs`):** BOM(UTF-32 LE/BE, UTF-8, UTF-16 LE/BE) → 64 KiB UTF-8 판별 → 깨진 바이트가 조금 섞인 UTF-8 → Shift-JIS(CP932)와 CP949 중 그 언어에 드문 글자(반각 가타카나, 확장 완성형 한글)가 적은 쪽. 두 코드 페이지는 서로의 바이트를 오류 없이 읽으므로 "오류가 없는 쪽"으로 고르면 안 된다(2026-12-27까지 한국어 채보가 모두 가타카나로 깨졌다). `as_chunks` 기반으로 정렬 미보장 슬라이스에서도 UB 없이 디코드한다. UTF-8 BOM 뒤 손상 바이트가 있으면 경고 출력 후 손실 폴백(`from_utf8_lossy`)으로 복구한다.
 - **한글 UI (`src/render/font.rs`):** `fontdue` + 시스템 폰트(`malgun.ttf` → `malgunbd.ttf` → `gulim.ttc` → `arial.ttf`).
 - **외부 도구 캐싱 (`src/render/bga.rs`):** `ffmpeg`/`ffprobe` 경로는 `OnceLock`으로 프로세스당 1회만 탐색하며, 프레임 채널은 `sync_channel(3)`으로 제한해 메인 스레드 정지 시 메모리 폭증을 방지한다.
 
@@ -82,7 +82,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **40개**: `test_vectors` 18 + `test_vectors_extended` 18 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **41개**: `test_vectors` 18 + `test_vectors_extended` 19 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 
