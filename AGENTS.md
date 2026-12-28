@@ -74,6 +74,7 @@
   - `src/options/mod.rs`: `LaneOption::OddEven`의 `n <= 3` 무한 루프 방지.
   - `src/judge/mod.rs`: `lane >= 20` 경계 가드, 도달 불가 분기 제거.
   - `src/main.rs`: 판정 팝업이 매 프레임 `age_ms = 0`으로 고정되던 버그 수정(새 `hit_events` 발생 시에만 트리거), `is_video_file` 통합, 차트 로드/재시작 실패 `eprintln!` 출력.
+- **2026-12-28 `#BASE 62` 번호와 해석기 정리 (`src/bms/parser/mod.rs`):** `#WAV`·`#BMP`·`#BPM`·`#STOP` 번호를 대문자로 바꾼 명령어에서 떼는 바람에 `0a`가 `0A`로 등록됐다. `#BASE 62` 채보에서 `0a` 노트는 소리가 없고, 둘 다 있으면 뒤의 것이 이겼다. 적힌 그대로에서 떼게 고쳤다. 같은 때 326줄이던 `parse_bms`를 `IndexFormat`(자릿수·대소문자)·`ChannelData`(데이터 줄)·`HeaderReader`(헤더)로 나눴고, `#BASE 62`가 아닌 무작위 채보 6만 개와 실제 채보 43개에서 결과가 이전과 같음을 확인했다.
 - **남은 리스크 / 미확인:**
   - `ScrollCalculator::compute_distance`는 BPM 변경과 STOP이 동일 행에 있을 때 `row.stop_ms`를 변경 전 `bpm_during`으로 차감한다(기존 동작 유지). 변경 시 기존 차트 스크롤 감각이 달라질 수 있어 사용자 확인 전 미수정.
   - `render_frame`은 `compute_distance`/`ScrollFrameCache`에 `base_bpm` 대신 `timeline.stats.main_bpm_time`을 전달한다(기존 동작 유지).
@@ -82,7 +83,7 @@
 
 ## 6. 빌드·검증 명령 및 배포 경로
 
-- 테스트: `cargo test` (총 **44개**: `test_vectors` 18 + `test_vectors_extended` 22 + `render_snapshot_test` 4)
+- 테스트: `cargo test` (총 **45개**: `test_vectors` 18 + `test_vectors_extended` 23 + `render_snapshot_test` 4)
 - 정적 검사: `cargo clippy --all-targets`
 - 릴리즈 빌드: `cargo build --release` (출력: `target\release\bms-player.exe`, 미추적 `/target`)
 

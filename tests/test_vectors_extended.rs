@@ -596,3 +596,18 @@ fn test_space_after_colon_is_accepted() {
     assert_eq!(times.len(), 1);
     assert_eq!(times, note_times(&create_timeline(&plain)));
 }
+
+#[test]
+fn test_base62_indices_keep_their_case() {
+    // 번호를 대문자로 바꿔 등록해서 0a 노트는 소리를 못 찾고 0A 와 겹치면 뒤의 것이 이기던 문제
+    let bms_text = "#BPM 120\n#BASE 62\n#LNOBJ zZ\n#WAV0a lower.wav\n#WAV0A upper.wav\n#BMP0b lower.png\n#BMP0B upper.png\n#BPM0c 150\n#BPM0C 180\n#STOP0d 48\n#STOP0D 96\n#00111:0a0A\n";
+    let header = parse_bms(bms_text, "bms", true).unwrap().header;
+
+    assert_eq!(header.wav_table["0a"], "lower.wav");
+    assert_eq!(header.wav_table["0A"], "upper.wav");
+    assert_eq!(header.bmp_table["0b"], "lower.png");
+    assert_eq!(header.bmp_table["0B"], "upper.png");
+    assert_eq!((header.bpm_table["0c"], header.bpm_table["0C"]), (150.0, 180.0));
+    assert_eq!((header.stop_table["0d"], header.stop_table["0D"]), (48.0, 96.0));
+    assert_eq!(header.lnobj.as_deref(), Some("zZ"));
+}
