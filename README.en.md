@@ -66,7 +66,7 @@ An arcade BMS player implemented in Rust, based solely on observable behavior an
 
 ## 🧪 Tests
 
-`cargo test` runs a total of **44** tests, and all of them pass.
+`cargo test` runs a total of **45** tests, and all of them pass.
 
 | File | Count | Contents |
 |---|---|---|
@@ -137,7 +137,7 @@ The features below have been removed from the app's key input, options and scree
 
 ### Build and test
 ```powershell
-cargo test            # Run 44 tests (all pass)
+cargo test            # Run 45 tests (all pass)
 cargo build --release # Produce an optimized release binary
 ```
 
