@@ -48,12 +48,50 @@ struct PlaySession {
     bga_path: Option<PathBuf>,
     /// 노트, BGA 영상, BGM 음원 중 가장 늦게 끝나는 시각 (자동 리플레이 기준)
     total_duration_ms: f64,
+    /// 자동 리플레이 시 ffprobe/ffmpeg 재실행을 피하기 위한 경로별 길이 캐시
+    media_durations: std::collections::HashMap<PathBuf, Option<f64>>,
 }
 
 impl PlaySession {
     fn new(raw_text: String, ext: &str, chart_dir: Option<&Path>) -> Result<Self, &'static str> {
+        let mut audio = AudioEngine::new();
+        let mut media_durations = std::collections::HashMap::new();
+        let (parsed, timeline, engine, bga_path, total_duration_ms) =
+            Self::prepare_chart(&raw_text, ext, chart_dir, &mut audio, &mut media_durations, false)?;
+        let initial_bpm = parsed.header.base_bpm.abs();
+        Ok(Self {
+            raw_text,
+            ext: ext.to_string(),
+            chart_dir: chart_dir.map(|p| p.to_path_buf()),
+            parsed,
+            timeline,
+            engine,
+            audio,
+            scroll: ScrollCalculator {
+                high_speed: 2.5,
+                ..Default::default()
+            },
+            current_ms: 0.0,
+            last_frame_time: Instant::now(),
+            last_bgm_row_idx: 0,
+            last_bpm_row_idx: 0,
+            current_bpm: initial_bpm,
+            bga_path,
+            total_duration_ms,
+            media_durations,
+        })
+    }
+
+    fn prepare_chart(
+        raw_text: &str,
+        ext: &str,
+        chart_dir: Option<&Path>,
+        audio: &mut AudioEngine,
+        media_durations: &mut std::collections::HashMap<PathBuf, Option<f64>>,
+        reuse_audio: bool,
+    ) -> Result<(ParsedBms, Timeline, PlayEngine, Option<PathBuf>, f64), &'static str> {
         let mut rng = thread_rng();
-        let preprocessed = preprocess_bms(&raw_text, &mut rng);
+        let preprocessed = preprocess_bms(raw_text, &mut rng);
         let mut parsed = parse_bms(&preprocessed, ext, true)?;
         parsed.apply_compensations(chart_dir);
 
@@ -99,9 +137,12 @@ impl PlaySession {
         // 시작 마디 0, 레거시 롱노트, 오토플레이 고정
         let engine = PlayEngine::new(play_notes, windows, parsed.header.total, 0, true, true);
 
-        let mut audio = AudioEngine::new();
         if let Some(dir) = chart_dir {
-            audio.load_samples(dir, &parsed.header.wav_table);
+            if reuse_audio {
+                audio.load_missing_samples(dir, &parsed.header.wav_table);
+            } else {
+                audio.load_samples(dir, &parsed.header.wav_table);
+            }
         }
 
         // Determine BGA file path
@@ -139,10 +180,19 @@ impl PlaySession {
 
         let mut total_duration_ms = timeline.total_length_ms;
 
+        let mut cached_duration = |path: &Path| -> Option<f64> {
+            if let Some(&dur) = media_durations.get(path) {
+                return dur;
+            }
+            let dur = bms_player::render::bga::query_media_duration_ms(path);
+            media_durations.insert(path.to_path_buf(), dur);
+            dur
+        };
+
         // Check BGA video duration (wait until video finishes)
         if let Some(ref p) = bga_file {
             if is_video_file(p) {
-                if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
+                if let Some(dur) = cached_duration(p) {
                     total_duration_ms = total_duration_ms.max(dur);
                 }
             }
@@ -159,7 +209,7 @@ impl PlaySession {
                         continue;
                     }
                     if let Some(p) = audio.sample_path(bgm_id) {
-                        if let Some(dur) = bms_player::render::bga::query_media_duration_ms(p) {
+                        if let Some(dur) = cached_duration(p) {
                             total_duration_ms = total_duration_ms.max(dur);
                         }
                     }
@@ -167,36 +217,31 @@ impl PlaySession {
             }
         }
 
-        let initial_bpm = parsed.header.base_bpm.abs();
-        Ok(Self {
-            raw_text,
-            ext: ext.to_string(),
-            chart_dir: chart_dir.map(|p| p.to_path_buf()),
-            parsed,
-            timeline,
-            engine,
-            audio,
-            scroll: ScrollCalculator {
-                high_speed: 2.5,
-                ..Default::default()
-            },
-            current_ms: 0.0,
-            last_frame_time: Instant::now(),
-            last_bgm_row_idx: 0,
-            last_bpm_row_idx: 0,
-            current_bpm: initial_bpm,
-            bga_path: bga_file,
-            total_duration_ms,
-        })
+        Ok((parsed, timeline, engine, bga_file, total_duration_ms))
     }
 
-    /// 같은 차트를 처음부터 다시 시작한다. 하이스피드는 현재 값을 유지한다.
+    /// 같은 차트를 처음부터 다시 시작한다. 오디오 스트림/샘플/미디어 길이 캐시와 하이스피드는 유지한다.
     fn restart(&mut self) {
         self.audio.stop_all();
-        match PlaySession::new(self.raw_text.clone(), &self.ext, self.chart_dir.as_deref()) {
-            Ok(mut new_sess) => {
-                new_sess.scroll.high_speed = self.scroll.high_speed;
-                *self = new_sess;
+        match Self::prepare_chart(
+            &self.raw_text,
+            &self.ext,
+            self.chart_dir.as_deref(),
+            &mut self.audio,
+            &mut self.media_durations,
+            true,
+        ) {
+            Ok((parsed, timeline, engine, bga_path, total_duration_ms)) => {
+                self.current_bpm = parsed.header.base_bpm.abs();
+                self.parsed = parsed;
+                self.timeline = timeline;
+                self.engine = engine;
+                self.bga_path = bga_path;
+                self.total_duration_ms = total_duration_ms;
+                self.current_ms = 0.0;
+                self.last_frame_time = Instant::now();
+                self.last_bgm_row_idx = 0;
+                self.last_bpm_row_idx = 0;
             }
             Err(err) => {
                 eprintln!("[BMS] Failed to restart chart: {}", err);

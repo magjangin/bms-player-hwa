@@ -28,6 +28,8 @@ pub struct AudioEngine {
     sample_data: HashMap<String, Arc<[u8]>>,
     // Resolved sample paths: wav_id -> PathBuf (avoids repeated recursive scans)
     sample_paths: HashMap<String, PathBuf>,
+    // Original wav_table filename per loaded id (for safe cache reuse across restarts)
+    sample_names: HashMap<String, String>,
     // Active sinks for looping or stop management
     active_sinks: Vec<Sink>,
     bgm_sinks: Vec<Sink>,
@@ -52,6 +54,7 @@ impl AudioEngine {
             stream_handle,
             sample_data: HashMap::new(),
             sample_paths: HashMap::new(),
+            sample_names: HashMap::new(),
             active_sinks: Vec::new(),
             bgm_sinks: Vec::new(),
             master_vol: 0.5,
@@ -68,10 +71,30 @@ impl AudioEngine {
 
     /// Load and cache sound samples (indexes subdirectories once on first miss)
     pub fn load_samples(&mut self, base_dir: &Path, wav_table: &HashMap<String, String>) {
+        self.load_samples_inner(base_dir, wav_table, false);
+    }
+
+    /// 이미 같은 파일명으로 로드된 음원은 건너뛰고 새 항목/변경 항목만 읽는다 (자동 리플레이용).
+    pub fn load_missing_samples(&mut self, base_dir: &Path, wav_table: &HashMap<String, String>) {
+        self.load_samples_inner(base_dir, wav_table, true);
+    }
+
+    fn load_samples_inner(
+        &mut self,
+        base_dir: &Path,
+        wav_table: &HashMap<String, String>,
+        skip_unchanged: bool,
+    ) {
         let exts = [".wav", ".ogg", ".flac", ".mp3"];
         let mut dir_index: Option<HashMap<String, PathBuf>> = None;
 
         for (id, filename) in wav_table {
+            if skip_unchanged
+                && self.sample_data.contains_key(id)
+                && self.sample_names.get(id).is_some_and(|prev| prev == filename)
+            {
+                continue;
+            }
             if !is_safe_relative_asset_path(filename) {
                 eprintln!("[Audio] Skipping unsafe sample path for #{}: {:?}", id, filename);
                 continue;
@@ -115,6 +138,7 @@ impl AudioEngine {
                     {
                         self.sample_paths.insert(id.clone(), path);
                         self.sample_data.insert(id.clone(), Arc::from(buf));
+                        self.sample_names.insert(id.clone(), filename.clone());
                     }
                 }
             }
