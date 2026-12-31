@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Event, KeyboardInput, MouseButton, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
@@ -43,6 +43,8 @@ struct PlaySession {
     current_ms: f64,
     last_frame_time: Instant,
     last_bgm_row_idx: usize,
+    last_bpm_row_idx: usize,
+    current_bpm: f64,
     bga_path: Option<PathBuf>,
     /// 노트, BGA 영상, BGM 음원 중 가장 늦게 끝나는 시각 (자동 리플레이 기준)
     total_duration_ms: f64,
@@ -165,6 +167,7 @@ impl PlaySession {
             }
         }
 
+        let initial_bpm = parsed.header.base_bpm.abs();
         Ok(Self {
             raw_text,
             ext: ext.to_string(),
@@ -180,6 +183,8 @@ impl PlaySession {
             current_ms: 0.0,
             last_frame_time: Instant::now(),
             last_bgm_row_idx: 0,
+            last_bpm_row_idx: 0,
+            current_bpm: initial_bpm,
             bga_path: bga_file,
             total_duration_ms,
         })
@@ -353,8 +358,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut dialog_rx: Option<Receiver<Option<PathBuf>>> = None;
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Poll;
-
         match event {
             Event::RedrawRequested(_) => {
                 let now = Instant::now();
@@ -426,16 +429,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
 
-                        let mut curr_bpm = sess.parsed.header.base_bpm;
-                        for row in &sess.timeline.rows {
+                        while sess.last_bpm_row_idx < sess.timeline.rows.len() {
+                            let row = &sess.timeline.rows[sess.last_bpm_row_idx];
                             if row.time_ms <= sess.current_ms {
                                 if let Some(b) = row.bpm_change {
-                                    curr_bpm = b.abs();
+                                    sess.current_bpm = b.abs();
                                 }
+                                sess.last_bpm_row_idx += 1;
                             } else {
                                 break;
                             }
                         }
+                        let curr_bpm = sess.current_bpm;
 
                         visual.render_frame(
                             sess.parsed.play_style,
@@ -501,8 +506,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
                 if finished {
                     dialog_rx = None;
+                    window.request_redraw();
                 }
-                window.request_redraw();
+                match &scene {
+                    AppScene::Playing(_) => {
+                        *control_flow = ControlFlow::Poll;
+                        window.request_redraw();
+                    }
+                    AppScene::Standby => {
+                        if dialog_rx.is_some() {
+                            *control_flow = ControlFlow::WaitUntil(
+                                Instant::now() + Duration::from_millis(33),
+                            );
+                        } else {
+                            *control_flow = ControlFlow::Wait;
+                        }
+                    }
+                }
             }
             Event::WindowEvent { event, .. } => match event {
                 WindowEvent::CloseRequested => {
@@ -513,6 +533,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Err(err) = pixels.resize_surface(size.width, size.height) {
                         eprintln!("[Pixels] resize_surface error: {:?}", err);
                     }
+                    window.request_redraw();
                 }
                 WindowEvent::CursorMoved { position, .. } => {
                     let scale_x = CANVAS_WIDTH as f64 / window_size.0.max(1.0);
@@ -543,6 +564,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         Ok(new_sess) => {
                             sync_session_bga(&mut visual, &new_sess);
                             scene = AppScene::Playing(new_sess);
+                            window.request_redraw();
                         }
                         Err(err) => {
                             eprintln!("[BMS] Failed to load {:?}: {}", path, err);
@@ -564,6 +586,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 Ok(sess) => {
                                     sync_session_bga(&mut visual, &sess);
                                     scene = AppScene::Playing(sess);
+                                    window.request_redraw();
                                 }
                                 Err(err) => {
                                     eprintln!("[BMS] Failed to load demo chart: {}", err);
