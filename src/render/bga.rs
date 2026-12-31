@@ -11,6 +11,20 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BGA_IMAGE_DIM: u32 = 8192;
 const MAX_BGA_IMAGE_ALLOC: u64 = 128 * 1024 * 1024;
 
+/// Windows에서 콘솔 창 팝업 및 Windows Terminal `0x800700e8` 오류를 방지한다.
+pub fn apply_no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+    }
+}
+
 fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Option<Output> {
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().ok()?;
@@ -68,6 +82,7 @@ fn find_tool(candidates: &[&str]) -> Option<String> {
             return Some(exe.to_string());
         }
         let mut cmd = Command::new(exe);
+        apply_no_window(&mut cmd);
         cmd.arg("-version");
         if let Some(output) = run_with_timeout(cmd, Duration::from_secs(5)) {
             if output.status.success() {
@@ -227,6 +242,7 @@ impl BgaPlayer {
 
         // Run ffmpeg process: scale=480:480 with letterbox, raw RGBA to stdout
         let mut cmd = Command::new(ffmpeg_bin);
+        apply_no_window(&mut cmd);
         if start_sec > 0.05 {
             cmd.args(&["-ss", &start_sec_str]);
         }
@@ -379,6 +395,7 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
     // 1. Try ffprobe (fastest and most accurate for all video/audio formats)
     if let Some(exe) = resolve_ffprobe() {
         let mut cmd = Command::new(exe);
+        apply_no_window(&mut cmd);
         cmd.args([
             "-v", "error",
             "-show_entries", "format=duration",
@@ -400,6 +417,7 @@ pub fn query_media_duration_ms(path: &Path) -> Option<f64> {
     // 2. Fallback: try ffmpeg -i <path> (parses "Duration: HH:MM:SS.ss")
     if let Some(exe) = resolve_ffmpeg() {
         let mut cmd = Command::new(exe);
+        apply_no_window(&mut cmd);
         cmd.arg("-i").arg(path);
         if let Some(output) = run_with_timeout(cmd, PROBE_TIMEOUT) {
             let err_str = String::from_utf8_lossy(&output.stderr);

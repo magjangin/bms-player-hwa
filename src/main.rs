@@ -7,6 +7,7 @@ use bms_player::bms::is_safe_relative_asset_path;
 use bms_player::bms::parser::{parse_bms, NoteKind, ParsedBms};
 use bms_player::bms::preprocessor::preprocess_bms;
 use bms_player::judge::{JudgeWindows, PlayEngine, PlayNote};
+use bms_player::render::bga::apply_no_window;
 use bms_player::render::canvas::{CANVAS_HEIGHT, CANVAS_WIDTH};
 use bms_player::render::VisualRenderer;
 use bms_player::scroll::ScrollCalculator;
@@ -16,6 +17,8 @@ use rand::thread_rng;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::Instant;
 use winit::dpi::LogicalSize;
 use winit::event::{ElementState, Event, KeyboardInput, MouseButton, VirtualKeyCode, WindowEvent};
@@ -259,33 +262,47 @@ fn create_sample_demo_bms() -> String {
     .to_string()
 }
 
-fn open_bms_file_dialog() -> Option<PathBuf> {
-    #[cfg(windows)]
-    {
-        use std::process::Command;
-        let script = r#"[System.Reflection.Assembly]::LoadWithPartialName("System.Windows.Forms") | Out-Null
+fn spawn_bms_file_dialog() -> Receiver<Option<PathBuf>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        #[cfg(windows)]
+        let selected = {
+            use std::process::Command;
+            let script = r#"[System.Reflection.Assembly]::LoadWithPartialName("System.Windows.Forms") | Out-Null
+$top = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0 }
 $f = New-Object System.Windows.Forms.OpenFileDialog
 $f.Filter = "BMS Files (*.bms;*.bme;*.bml;*.pms)|*.bms;*.bme;*.bml;*.pms|All Files (*.*)|*.*"
 $f.Title = "BMS 차트 파일 열기"
-if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-    Write-Output $f.FileName
-}"#;
-        let output = Command::new("powershell")
-            .args(&["-NoProfile", "-NonInteractive", "-Command", script])
-            .output()
-            .ok()?;
-        if output.status.success() {
-            let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            if !path_str.is_empty() {
-                let p = PathBuf::from(path_str);
-                if p.is_file() {
-                    return Some(p);
-                }
-            }
-        }
+$f.RestoreDirectory = $true
+try {
+    if ($f.ShowDialog($top) -eq [System.Windows.Forms.DialogResult]::OK) {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        Write-Output $f.FileName
     }
-    None
+} finally {
+    $f.Dispose()
+    $top.Dispose()
+}"#;
+            let mut cmd = Command::new("powershell");
+            apply_no_window(&mut cmd);
+            cmd.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script]);
+            cmd.output().ok().and_then(|output| {
+                if !output.status.success() {
+                    return None;
+                }
+                let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                if path_str.is_empty() {
+                    return None;
+                }
+                let p = PathBuf::from(path_str);
+                p.is_file().then_some(p)
+            })
+        };
+        #[cfg(not(windows))]
+        let selected: Option<PathBuf> = None;
+        let _ = tx.send(selected);
+    });
+    rx
 }
 
 fn load_bms_chart(path: &Path) -> Result<PlaySession, &'static str> {
@@ -333,6 +350,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let held_lanes = [false; 20];
     let mut cursor_canvas_pos = (0.0f64, 0.0f64);
     let mut window_size = (CANVAS_WIDTH as f64, CANVAS_HEIGHT as f64);
+    let mut dialog_rx: Option<Receiver<Option<PathBuf>>> = None;
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Poll;
@@ -458,6 +476,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             Event::MainEventsCleared => {
+                // 비동기 파일 열기 다이얼로그 결과 폴링 (메인 이벤트 루프 정지 방지)
+                let finished = if let Some(rx) = &dialog_rx {
+                    match rx.try_recv() {
+                        Ok(maybe_path) => {
+                            if let Some(path) = maybe_path {
+                                match load_bms_chart(&path) {
+                                    Ok(new_sess) => {
+                                        sync_session_bga(&mut visual, &new_sess);
+                                        scene = AppScene::Playing(new_sess);
+                                    }
+                                    Err(err) => {
+                                        eprintln!("[BMS] Failed to load {:?}: {}", path, err);
+                                    }
+                                }
+                            }
+                            true
+                        }
+                        Err(TryRecvError::Disconnected) => true,
+                        Err(TryRecvError::Empty) => false,
+                    }
+                } else {
+                    false
+                };
+                if finished {
+                    dialog_rx = None;
+                }
                 window.request_redraw();
             }
             Event::WindowEvent { event, .. } => match event {
@@ -490,18 +534,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 && cursor_canvas_pos.1 <= 570.0
                         }
                     };
-                    if clicked_open {
-                        if let Some(path) = open_bms_file_dialog() {
-                            match load_bms_chart(&path) {
-                                Ok(new_sess) => {
-                                    sync_session_bga(&mut visual, &new_sess);
-                                    scene = AppScene::Playing(new_sess);
-                                }
-                                Err(err) => {
-                                    eprintln!("[BMS] Failed to load {:?}: {}", path, err);
-                                }
-                            }
-                        }
+                    if clicked_open && dialog_rx.is_none() {
+                        dialog_rx = Some(spawn_bms_file_dialog());
                     }
                 }
                 WindowEvent::DroppedFile(path) => {

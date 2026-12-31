@@ -1,6 +1,6 @@
 # bms player — 인수인계 문서 (AGENTS.md)
 
-> 최종 갱신일 2026-12-27. 코드·문서·Git 상태 전수 감사 및 테스트/빌드 실측 결과를 반영했다.
+> 최종 갱신일 2026-12-31. `CREATE_NO_WINDOW` 일괄 적용·비동기 파일 열기 다이얼로그 개선 및 테스트/릴리즈 빌드 실측 결과를 반영했다.
 
 ## 0. 프로젝트 개요
 
@@ -74,6 +74,9 @@
   - `src/options/mod.rs`: `LaneOption::OddEven`의 `n <= 3` 무한 루프 방지.
   - `src/judge/mod.rs`: `lane >= 20` 경계 가드, 도달 불가 분기 제거.
   - `src/main.rs`: 판정 팝업이 매 프레임 `age_ms = 0`으로 고정되던 버그 수정(새 `hit_events` 발생 시에만 트리거), `is_video_file` 통합, 차트 로드/재시작 실패 `eprintln!` 출력.
+- **2026-12-31 감사 (`src/render/bga.rs`, `src/main.rs`):**
+  - `bms_player::render::bga::apply_no_window` 헬퍼를 추가해 Windows `CREATE_NO_WINDOW`(`0x0800_0000`)를 모든 `Command::new` 5곳(`src/main.rs` `powershell`, `src/render/bga.rs` `find_tool`·`load_video`·`ffprobe`·`ffmpeg`)에 일괄 적용하여 콘솔 팝업 및 Windows Terminal `0x800700e8` 오류 유발 가능성을 제거했다.
+  - `open_bms_file_dialog()`를 백그라운드 스레드 + `mpsc::Receiver` 비동기 폴링(`spawn_bms_file_dialog`)으로 전환하고 `-STA` 및 숨김 `TopMost` 소유자 폼(`Dispose` 정리)을 적용해 메인 이벤트 루프 정지와 중복 다이얼로그 호출을 방지했다.
 - **2026-12-28 `#BASE 62` 번호와 해석기 정리 (`src/bms/parser/mod.rs`):** `#WAV`·`#BMP`·`#BPM`·`#STOP` 번호를 대문자로 바꾼 명령어에서 떼는 바람에 `0a`가 `0A`로 등록됐다. `#BASE 62` 채보에서 `0a` 노트는 소리가 없고, 둘 다 있으면 뒤의 것이 이겼다. 적힌 그대로에서 떼게 고쳤다. 같은 때 326줄이던 `parse_bms`를 `IndexFormat`(자릿수·대소문자)·`ChannelData`(데이터 줄)·`HeaderReader`(헤더)로 나눴고, `#BASE 62`가 아닌 무작위 채보 6만 개와 실제 채보 43개에서 결과가 이전과 같음을 확인했다.
 - **남은 리스크 / 미확인:**
   - `ScrollCalculator::compute_distance`는 BPM 변경과 STOP이 동일 행에 있을 때 `row.stop_ms`를 변경 전 `bpm_during`으로 차감한다(기존 동작 유지). 변경 시 기존 차트 스크롤 감각이 달라질 수 있어 사용자 확인 전 미수정.
